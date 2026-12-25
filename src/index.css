@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #000000;
+  --color-foreground: #f4f4f2;
+  --color-ring: #f4f4f2;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+/* Blank screen: one outlined pane, drawn with the corridor's white hairline. */
+.door-button,
+.door-fill {
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.door-button {
+  padding: 16px 30px;
+  border: 1px solid rgb(244 244 242 / 0.6);
+  cursor: pointer;
+  transition:
+    background-color 200ms,
+    color 200ms;
+}
+
+.door-button:hover,
+.door-button:focus-visible {
+  background: var(--color-foreground);
+  color: var(--color-background);
+  outline: none;
+}
+
+/* The huge shadow keeps the screen black everywhere except through the opening. */
+.door {
+  position: absolute;
+  z-index: 10;
+  border: 1px solid rgb(244 244 242 / 0.75);
+  box-shadow: 0 0 0 200vmax var(--color-background);
+}
+
+.door-fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--color-foreground);
+  color: var(--color-background);
+}
+
+/* Captions and the index wait until you are inside, so the door never slices through them. */
+.tunnel [data-slot="gallery-corridor"] > :not(canvas) {
+  transition: opacity 500ms;
+}
+
+.tunnel-arriving [data-slot="gallery-corridor"] > :not(canvas) {
+  opacity: 0;
+}
