@@ -56,13 +56,13 @@ const TH = 5 * CELL;
 const PERIM = 2 * (TW + TH);
 const EDGE: Record<Surface, number> = { floor: 0, right: TW, ceil: TW + TH, left: 2 * TW + TH };
 const START = 9.2;
-const SPACING = 7 * CELL;
+const SPACING = 11 * CELL;
 const BACK = 4.6;
 const EYE = 0.12;
 const LIGHTS = 24;
 const INTRO = 2.3;
 /** Length of the rush past the last screen, in seconds. */
-const WARP = 1.4;
+const WARP = 3;
 const OPEN = 1.05;
 const FADE = 0.45;
 // screens sit on the two side walls, where a wide frame reads best
@@ -494,7 +494,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const ray = new Raycaster();
 
     const tunnel = new Mesh(
-      buildTunnel(START + (n - 1) * SPACING + 130),
+      buildTunnel(START + (n - 1) * SPACING + 200),
       new ShaderMaterial({
         vertexShader: TUNNEL_VERTEX,
         fragmentShader: TUNNEL_FRAGMENT,
@@ -575,8 +575,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       return { index, echo, place, mesh, center: mid.p.addScaledVector(mid.n, 0.5), color, on: 0, onAt: -1, hover: 0 };
     };
     const pieces = items.map((_, i) => makePiece(i, false));
-    const echoes = items.map((_, i) => makePiece(i, true));
-    const all = [...pieces, ...echoes];
+    // one screen per video: no repeats in between, so each has the wall to itself
+    const all = pieces;
 
     let w = 1;
     let h = 1;
@@ -765,7 +765,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       }
       const warp = Math.max(0, exitT);
       // darkness, never light, closes the far end
-      const dusk = smooth(clamp((warp - 0.6) / 0.4, 0, 1));
+      const dusk = smooth(clamp((warp - 0.75) / 0.25, 0, 1));
       const intro = still ? 1 : clamp(time / INTRO, 0, 1);
       const reveal = still ? 999 : 1 + Math.pow(intro, 2.2) * 150;
       if (openDir) {
@@ -775,7 +775,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const ob = easeInOut(openT);
 
       // camera: trails the walk, starts a little back and glides in during the intro
-      const camT = START + p * SPACING - BACK - (1 - easeInOut(intro)) * 3.2 + Math.pow(warp, 2.6) * 62;
+      const camT = START + p * SPACING - BACK - (1 - easeInOut(intro)) * 3.2 + Math.pow(warp, 2.6) * 120;
       const fr = frameAt(camT);
       camera.position.copy(fr.center).addScaledVector(fr.up, EYE);
       const portrait = w / h < 0.85;

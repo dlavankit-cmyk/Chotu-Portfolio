@@ -53,7 +53,7 @@ void main() {
   float soft = 1.5 / vSize;
   // a lens disc: flat middle, slightly brighter rim
   float disc = (1.0 - smoothstep(1.0 - soft * 2.0, 1.0, r)) * (0.55 + 0.45 * smoothstep(0.55, 0.92, r));
-  gl_FragColor = vec4(vColor * disc * vA * uFade * 0.75, 1.0);
+  gl_FragColor = vec4(vColor * disc * vA * uFade * 0.55, 1.0);
 }`;
 
 const STREAK_VERTEX = /* glsl */ `
@@ -73,15 +73,11 @@ uniform float uFade;
 varying vec3 vColor;
 varying float vA;
 void main() {
-  gl_FragColor = vec4(vColor * vA * uFade * 1.1, 1.0);
+  gl_FragColor = vec4(vColor * vA * uFade * 0.8, 1.0);
 }`;
 
-const PALETTE = [
-  [1.0, 0.66, 0.3],
-  [0.35, 0.6, 1.0],
-  [0.9, 0.92, 1.0],
-  [1.0, 0.35, 0.3],
-];
+// the same off-white as the grid lines and type
+const INK = [0.957, 0.957, 0.949];
 
 const rnd = (i: number, k: number) => {
   const x = Math.sin(i * 91.7 + k * 47.3) * 43758.5453;
@@ -95,10 +91,9 @@ function geometry(count: number, perItem: number) {
   for (let i = 0; i < count; i++) {
     const speed = (0.8 + rnd(i, 4) * (perItem > 1 ? 9 : 1.6)) * (rnd(i, 5) < 0.2 ? -1 : 1);
     const s = [rnd(i, 1) * Math.PI * 2, 3.8 + rnd(i, 2) * 6, rnd(i, 3) * 64, speed];
-    const c = PALETTE[Math.floor(rnd(i, 6) * PALETTE.length)];
     for (let v = 0; v < perItem; v++) {
       seed.push(...s);
-      color.push(...c);
+      color.push(...INK);
       end.push(v);
     }
   }
