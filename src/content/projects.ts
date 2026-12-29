@@ -1,25 +1,28 @@
 import type { CorridorItem } from "@/components/ui/gallery-corridor";
 
-// One entry per screen, in the order you walk past them. The films in videos/ are used as they
-// are (public/videos links there); public/posters/ holds one still for each.
-const film = (file: string, poster: string, title: string, meta: string, ratio = 1): CorridorItem => ({
+// One entry per screen, in the order you walk past them. videos/ holds the originals;
+// public/media/ has the web copies made from them (lite for the walls, hd for the opened view).
+const film = (slug: string, title: string, meta: string, ratio = 1): CorridorItem => ({
   title,
   meta,
   ratio,
+  description: "Add a few lines about this film here: the brief, your role and what you shot.",
   color: "#8f8f8b",
-  video: `videos/${encodeURIComponent(file)}`,
-  poster: `posters/${poster}.jpg`,
+  video: `media/lite/${slug}.mp4`,
+  hd: `media/hd/${slug}.mp4`,
+  poster: `posters/${slug}.jpg`,
+  stills: [1, 2, 3].map((n) => `stills/${slug}-${n}.jpg`),
 });
 
 export const projects: CorridorItem[] = [
-  film("AMIN X NYKAA V3.mp4", "amin-x-nykaa", "Amin x Nykaa", "0:49"),
-  film("Karan Johar Q&A(v18).mp4", "karan-johar-qa", "Karan Johar Q&A", "1:05"),
-  film("NBA x BUDX ( bts ) .mp4", "nba-x-budx-bts", "NBA x BUDX", "Behind the scenes, 1:42", 4 / 3),
-  film("ADIDAS COLLAB.mp4", "adidas-collab", "Adidas collab", "0:17"),
-  film("T20 CAMPAIGN 01.mp4", "t20-campaign", "T20 campaign", "0:35"),
-  film("HYPE CREATION.mp4", "hype-creation", "Hype creation", "0:26", 16 / 9),
-  film("0729 (2)(2).mp4", "0729", "PYROX", "0:35"),
-  film("VARUN R1 V2 .mp4", "varun-r1", "Varun R1", "0:45"),
-  film("Hackathon Reel.mp4", "hackathon-reel", "Hackathon reel", "1:00", 4 / 3),
-  film("Fitness influencer work.mp4", "fitness-influencer", "Fitness influencer", "0:10"),
+  film("amin-x-nykaa", "Amin x Nykaa", "0:49"),
+  film("karan-johar-qa", "Karan Johar Q&A", "1:05"),
+  film("nba-x-budx-bts", "NBA x BUDX", "Behind the scenes, 1:42", 4 / 3),
+  film("adidas-collab", "Adidas collab", "0:17"),
+  film("t20-campaign", "T20 campaign", "0:35"),
+  film("hype-creation", "Hype creation", "0:26", 16 / 9),
+  film("0729", "PYROX", "0:35"),
+  film("varun-r1", "Varun R1", "0:45"),
+  film("hackathon-reel", "Hackathon reel", "1:00", 4 / 3),
+  film("fitness-influencer", "Fitness influencer", "0:10"),
 ];

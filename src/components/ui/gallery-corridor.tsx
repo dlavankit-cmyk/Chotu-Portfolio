@@ -26,8 +26,21 @@ import { cn } from "@/lib/utils";
 import { createMedia } from "./corridor-media";
 import { buildOutside } from "./corridor-outside";
 
-/** `ratio` is width over height. Without `video` or `poster` the screen shows placeholder art. */
-export type CorridorItem = { title: string; meta: string; color: string; ratio?: number; video?: string; poster?: string };
+/**
+ * `ratio` is width over height and shapes the screen. `video` is the light copy the walls play,
+ * `hd` the one for the opened view, `stills` the frames hung around it.
+ */
+export type CorridorItem = {
+  title: string;
+  meta: string;
+  color: string;
+  description?: string;
+  ratio?: number;
+  video?: string;
+  hd?: string;
+  poster?: string;
+  stills?: string[];
+};
 
 export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   items: CorridorItem[];
@@ -39,7 +52,8 @@ type Surface = "floor" | "right" | "ceil" | "left";
 type Place = { surface: Surface; s0: number; s1: number; t0: number; t1: number; tc: number; iw: number; ih: number };
 type Piece = {
   index: number;
-  echo: boolean;
+  /** -1 for a film's own screen, otherwise which of its stills this is. */
+  still: number;
   place: Place;
   mesh: Mesh<BufferGeometry, ShaderMaterial>;
   center: Vector3;
@@ -64,14 +78,9 @@ const INTRO = 2.3;
 const WARP = 3;
 const OPEN = 1.05;
 const FADE = 0.45;
-// screens sit on the two side walls, where a wide frame reads best
-const SURFACES: Surface[] = ["right", "left"];
-const ECHO: Record<Surface, [Surface, Surface]> = {
-  left: ["floor", "ceil"],
-  right: ["ceil", "floor"],
-  floor: ["right", "left"],
-  ceil: ["left", "right"],
-};
+// which wall each screen hangs on, and how far it sits off the even rhythm, in cells
+const SIDES: Surface[] = ["right", "left", "left", "right", "left", "right", "right", "left", "right", "left"];
+const SHIFT = [0, 0.8, -0.6, 0.4, -0.8, 0.6, -0.4, 0.8, 0, -0.6];
 const THEMES = {
   dark: { bg: "#000000", surf: "#030304", line: "#ffffff", lineA: 0.6, off: "#060607", dark: 1, dim: 0.72 },
   light: { bg: "#ececea", surf: "#f4f4f2", line: "#161616", lineA: 0.34, off: "#e4e4e1", dark: 0, dim: 0.6 },
@@ -120,27 +129,43 @@ function onWall(s: number, t: number) {
   };
 }
 
-function placeFor(i: number, echo: boolean, ratio = 16 / 9): Place {
-  const main = SURFACES[i % SURFACES.length];
-  const surface = echo ? ECHO[main][i % 2] : main;
+const centreOf = (i: number) => START + i * SPACING + SHIFT[i % SHIFT.length] * CELL;
+
+/** A rectangle on one side of the corridor, measured in cells: `along` it and `across` it. */
+function rect(surface: Surface, at: number, across: number, tc: number, along: number): Place {
   const wall = surface === "left" || surface === "right";
-  // three cells tall, as many wide as the film needs: 3 for square, 4 for 4:3, 5 for 16:9
-  const w = echo ? 2 : Math.round(3 * ratio);
-  const h = echo ? 2 : 3;
-  const at = echo ? (wall ? 1 + (i % 2) : 1 + 3 * ((i >> 1) % 2)) : wall ? 1 : 2;
-  // even widths sit half a cell over so their edges land on grid lines
-  const tc = START + i * SPACING + (echo ? SPACING / 2 : w % 2 === 0 ? CELL / 2 : 0);
   const s0 = EDGE[surface] + at * CELL;
   return {
     surface,
     s0,
-    s1: s0 + h * CELL,
-    t0: tc - (w * CELL) / 2,
-    t1: tc + (w * CELL) / 2,
+    s1: s0 + across * CELL,
+    t0: tc - (along * CELL) / 2,
+    t1: tc + (along * CELL) / 2,
     tc,
-    iw: (wall ? w : h) * CELL,
-    ih: (wall ? h : w) * CELL,
+    iw: (wall ? along : across) * CELL,
+    ih: (wall ? across : along) * CELL,
   };
+}
+
+/** The film's own screen. Narrower shapes stand taller, so portrait, square and wide all read well. */
+function placeFor(i: number, ratio: number): Place {
+  let h = ratio < 1 ? 4.4 : ratio < 1.2 ? 3.8 : ratio < 1.5 ? 3.4 : 3;
+  const w = Math.min(6.4, h * ratio);
+  h = w / ratio;
+  return rect(SIDES[i % SIDES.length], (5 - h) / 2, h, centreOf(i), w);
+}
+
+/** Frames from the same film, scattered over the ceiling, floor and facing wall around it. */
+function placeStill(i: number, k: number, ratio: number): Place {
+  const flip = i % 2 === 1;
+  const tc = centreOf(i) + [-3.4, 1.6, 4.3][k] * CELL;
+  if (k < 2) {
+    const surface: Surface = (k === 0) !== flip ? "ceil" : "floor";
+    const across = clamp(2.2 * ratio, 1.4, 3.4);
+    return rect(surface, (6 - across) * (k === 0 ? 0.2 : 0.8), across, tc, across / ratio);
+  }
+  const facing: Surface = SIDES[i % SIDES.length] === "left" ? "right" : "left";
+  return rect(facing, flip ? 0.5 : 2.8, 1.7, tc, 1.7 * ratio);
 }
 
 // art uv to wall coordinates, oriented so every piece reads upright from the walkway
@@ -252,6 +277,8 @@ uniform float uDim;
 uniform vec4 uOpenRect;
 uniform float uOpenK;
 uniform float uPx;
+uniform float uWarp;
+uniform float uTime;
 uniform vec3 uOpenCol;
 uniform vec3 uLP[${LIGHTS}];
 uniform vec3 uLC[${LIGHTS}];
@@ -302,6 +329,11 @@ void main() {
   line = line * shown + cells * front * 0.9;
   ink = mix(ink, uLine, front * (1.0 - uDark) * 0.5);
   a = max(a, front);
+
+  // on the way out the lines take on a gradient that streams past: warm to cool
+  float wave = 0.5 - 0.5 * cos(6.283 * fract(vST.y * 0.03 - uTime * 0.6));
+  ink = mix(ink, mix(vec3(1.0, 0.7, 0.42), vec3(0.42, 0.56, 1.0), wave), uWarp);
+  a = mix(a, 1.0, uWarp);
 
   vec3 col = mix(surf, ink, line * a);
   col = mix(col, uBg, smoothstep(10.0, 62.0, vDepth));
@@ -463,6 +495,80 @@ const isDark = (el: Element) => {
 
 type Api = { go: (i: number) => void; open: (i: number | null) => void };
 
+// where an opened film sits: centre in clip space (x, y), then the share of width and height it may use
+const slotFor = (portrait: boolean) => (portrait ? [0, 0.36, 0.9, 0.48] : [-0.32, 0, 0.56, 0.74]);
+
+/** The player laid over the flattened screen, with the film's words beside it. */
+function Detail({ item, size, count }: { item: CorridorItem; size: { w: number; h: number }; count: string }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const portrait = size.w / size.h < 0.85;
+  const [sx, sy, fw, fh] = slotFor(portrait);
+  const ratio = item.ratio ?? 16 / 9;
+  const height = Math.min(fh * size.h, (fw * size.w) / ratio);
+  const width = height * ratio;
+  const left = ((sx + 1) / 2) * size.w - width / 2;
+  const top = ((1 - sy) / 2) * size.h - height / 2;
+  // slow or data-saving connections get the light copy
+  const [src] = useState(() => {
+    const net = (navigator as { connection?: { downlink?: number; saveData?: boolean } }).connection;
+    const slow = !!net && (net.saveData || (net.downlink ?? 10) < 4);
+    return (slow ? item.video : item.hd) ?? item.video;
+  });
+
+  // start once the screen has arrived, so nothing is missed while it is still flying over
+  useEffect(() => {
+    const el = player.current;
+    if (!el) return;
+    const timer = setTimeout(() => {
+      el.play().catch(() => {
+        el.muted = true;
+        void el.play().catch(() => {});
+      });
+    }, OPEN * 1000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <>
+      {src && (
+        <motion.video
+          ref={player}
+          src={src}
+          poster={item.poster}
+          controls
+          loop
+          playsInline
+          preload="auto"
+          onError={(e) => {
+            if (item.video && e.currentTarget.getAttribute("src") !== item.video) e.currentTarget.src = item.video;
+          }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: OPEN, duration: 0.25 }}
+          className="absolute bg-black object-contain"
+          style={{ left, top, width, height }}
+        />
+      )}
+      <motion.div
+        initial={{ opacity: 0, x: 16 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: 0.6, duration: 0.5 }}
+        className="absolute flex flex-col gap-3"
+        style={
+          portrait
+            ? { left: "6%", right: "6%", top: top + height + 24 }
+            : { left: "66%", right: "4%", top: "50%", translate: "0 -50%" }
+        }
+      >
+        <p className="font-mono text-[11px] tracking-widest tabular-nums opacity-60">{count}</p>
+        <h2 className="text-3xl leading-tight font-semibold tracking-tight text-balance @4xl:text-5xl">{item.title}</h2>
+        <p className="font-mono text-[11px] tracking-widest uppercase opacity-60">{item.meta}</p>
+        {item.description && <p className="max-w-[46ch] text-sm leading-relaxed opacity-80 select-text">{item.description}</p>}
+      </motion.div>
+    </>
+  );
+}
+
 function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -470,6 +576,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
   const [leaving, setLeaving] = useState(false);
+  const [size, setSize] = useState({ w: 1, h: 1 });
   const [active, setActive] = useState(0);
   const [opened, setOpened] = useState<number | null>(null);
   const [hovering, setHovering] = useState(false);
@@ -510,6 +617,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
           uOpenRect: { value: new Vector4(-99, -99, -98, -98) },
           uOpenK: { value: 0 },
           uPx: { value: 1 },
+          uWarp: { value: 0 },
+          uTime: { value: 0 },
           uOpenCol: { value: new Color() },
           uLP: { value: Array.from({ length: LIGHTS }, () => new Vector3(0, -999, 0)) },
           uLC: { value: Array.from({ length: LIGHTS }, () => new Vector3()) },
@@ -523,10 +632,12 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     scene.add(...outside.objects);
 
     const media = items.map((it) => createMedia(it.poster, it.video));
+    const frames = items.map((it) => (it.stills ?? []).slice(0, 3).map((src) => createMedia(src)));
     const blank = new Texture();
 
-    const makePiece = (index: number, echo: boolean): Piece => {
-      const place = placeFor(index, echo, items[index].ratio);
+    const makePiece = (index: number, still: number): Piece => {
+      const ratio = items[index].ratio ?? 16 / 9;
+      const place = still < 0 ? placeFor(index, ratio) : placeStill(index, still, ratio);
       const color = new Color().setStyle(items[index].color, RAW);
       const mesh = new Mesh(
         buildPanel(place),
@@ -541,9 +652,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             uHover: { value: 0 },
             uDim: { value: 0 },
             uSize: { value: new Vector2(place.iw, place.ih) },
-            uCrop: {
-              value: echo ? new Vector4(0.5, 0.5, 0.12 + hash(index) * 0.36, 0.14 + hash(index + 5) * 0.36) : new Vector4(1, 1, 0, 0),
-            },
+            uCrop: { value: new Vector4(1, 1, 0, 0) },
             uBg: { value: new Color() },
             uOff: { value: new Color() },
             uTint: { value: color },
@@ -561,11 +670,11 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       mesh.userData.index = index;
       scene.add(mesh);
       const mid = onWall(...wallST(place, 0.5, 0.5));
-      return { index, echo, place, mesh, center: mid.p.addScaledVector(mid.n, 0.5), color, on: 0, onAt: -1, hover: 0 };
+      return { index, still, place, mesh, center: mid.p.addScaledVector(mid.n, 0.5), color, on: 0, onAt: -1, hover: 0 };
     };
-    const pieces = items.map((_, i) => makePiece(i, false));
-    // one screen per video: no repeats in between, so each has the wall to itself
-    const all = pieces;
+    const pieces = items.map((_, i) => makePiece(i, -1));
+    const stills = frames.flatMap((set, i) => set.map((_, k) => makePiece(i, k)));
+    const all = [...pieces, ...stills];
 
     let w = 1;
     let h = 1;
@@ -595,6 +704,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     let dark = true;
     let exitT = -1;
     let exited = false;
+    let leftAt = 0;
     let endedAt = -1;
     let past = 0;
     let pastTimer = 0;
@@ -680,9 +790,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       if (i !== null) go(i);
       setOpened(i);
       setHover(-1);
-      // an opened film is heard from the top; this runs inside the click, so the browser allows it
-      media.forEach((m, k) => m.sound(k === i));
-      if (i !== null) media[i].play();
       cut(() => {
         if (i !== null && openIdx !== null && i !== shown) openT = 0;
         if (i !== null) shown = i;
@@ -752,14 +859,14 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         exitT = still ? 1 : Math.min(1, exitT + dt / WARP);
         if (exitT === 1 && !exited) {
           exited = true;
+          leftAt = time;
           exitRef.current?.();
         }
       }
       const warp = Math.max(0, exitT);
-      // darkness, never light, closes the far end
-      const dusk = smooth(clamp((warp - 0.75) / 0.25, 0, 1));
+      const post = exited ? time - leftAt : 0;
       const intro = still ? 1 : clamp(time / INTRO, 0, 1);
-      const reveal = still ? 999 : 1 + Math.pow(intro, 2.2) * 150;
+      const reveal = still ? 999 : 1 + Math.pow(exited ? clamp(1 - post / 1.3, 0, 1) : intro, 2.2) * 150;
       if (openDir) {
         openT = clamp(openT + (openDir * dt) / OPEN, 0, 1);
         if (openT === 0 || openT === 1) openDir = 0;
@@ -767,7 +874,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const ob = easeInOut(openT);
 
       // camera: trails the walk, starts a little back and glides in during the intro
-      const camT = START + p * SPACING - BACK - (1 - easeInOut(intro)) * 3.2 + Math.pow(warp, 2.6) * 120;
+      const camT = START + p * SPACING - BACK - (1 - easeInOut(intro)) * 3.2 + Math.pow(warp, 2.6) * 120 + (1 - Math.exp(-post * 2.5)) * 18;
       const fr = frameAt(camT);
       camera.position.copy(fr.center).addScaledVector(fr.up, EYE);
       const portrait = w / h < 0.85;
@@ -802,13 +909,12 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       all.forEach((pc, k) => {
         const u = pc.mesh.material.uniforms;
         if (pc.onAt < 0 && reveal > pc.place.tc - camT + 1)
-          pc.onAt = time + (still ? 0 : (pc.echo ? 0.2 : 0.12) + hash(pc.index + (pc.echo ? 40 : 0)) * (pc.echo ? 0.5 : 0.45));
-        pc.on = Math.min(1, flicker(pc, pc.index * (pc.echo ? 17 : 13)));
+          pc.onAt = time + (still ? 0 : (pc.still < 0 ? 0.12 : 0.2) + hash(pc.index + (pc.still + 1) * 40) * 0.45);
+        pc.on = Math.min(1, flicker(pc, pc.index * 13 + (pc.still + 1) * 17));
         pc.hover += ((hoverIdx === pc.index && openIdx === null ? 1 : 0) - pc.hover) * (1 - Math.exp(-dt * 10));
-        const isOpen = !pc.echo && pc.index === shown && openT > 0;
+        const isOpen = pc.still < 0 && pc.index === shown && openT > 0;
         if (isOpen) {
-          // fit the flat piece into a slot: centred on wide screens, higher and wider on tall ones
-          const [sx, sy, fw, fh] = portrait ? [0, 0.14, 0.88, 0.48] : [0, 0.08, 0.56, 0.62];
+          const [sx, sy, fw, fh] = slotFor(portrait);
           const { iw, ih } = pc.place;
           const dist = Math.max(ih / (2 * tan * fh), iw / (2 * tan * camera.aspect * fw));
           u.uFlatO.value
@@ -816,15 +922,16 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             .addScaledVector(bz, -dist)
             .addScaledVector(bx, sx * dist * tan * camera.aspect)
             .addScaledVector(by, sy * dist * tan);
-          u.uFlatX.value.copy(bx).addScaledVector(bz, look.x * 0.12).normalize();
-          u.uFlatY.value.copy(by).addScaledVector(bz, look.y * 0.1).normalize();
+          // held square to the camera, so the player laid over it lines up exactly
+          u.uFlatX.value.copy(bx);
+          u.uFlatY.value.copy(by);
         }
         u.uK.value = isOpen ? ob : 0;
         u.uOn.value = Math.max(pc.on, u.uK.value);
         u.uHover.value = pc.hover;
-        u.uTime.value = pc.echo ? artTime * 0.8 + pc.index * 3.1 + 40 : artTime + pc.index * 7.3;
-        u.uDim.value = Math.max(isOpen ? 0 : ob * (dimK + 0.08), dusk);
-        const frame = media[pc.index].current();
+        u.uTime.value = artTime + pc.index * 7.3;
+        u.uDim.value = isOpen ? 0 : ob * (dimK + 0.08);
+        const frame = (pc.still < 0 ? media[pc.index] : frames[pc.index][pc.still]).current();
         u.uHasVid.value = frame ? 1 : 0;
         if (frame) {
           u.uVid.value = frame.texture;
@@ -832,7 +939,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         }
         pc.mesh.renderOrder = isOpen ? 2 : 0;
         pc.mesh.material.depthTest = !isOpen;
-        if (!pc.echo && k < LIGHTS) {
+        if (pc.still < 0 && k < LIGHTS) {
           tu.uLP.value[k].copy(pc.center);
           const glow = pc.on * (1 - (isOpen ? ob : 0)) * (0.8 + pc.hover * 0.6) * (dark ? 1 : 0.9);
           tu.uLC.value[k].set(pc.color.r, pc.color.g, pc.color.b).multiplyScalar(glow);
@@ -844,16 +951,18 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       tu.uOpenCol.value.copy(pieces[shown].color);
       tu.uCamT.value = camT;
       tu.uReveal.value = reveal;
-      tu.uDim.value = Math.max(ob * dimK, dusk);
+      tu.uDim.value = ob * dimK;
+      tu.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
+      tu.uTime.value = artTime;
       tu.uPx.value = renderer.getPixelRatio();
       outside.uniforms.uPx.value = renderer.getPixelRatio();
       outside.uniforms.uTime.value = artTime;
       outside.uniforms.uCamT.value = camT;
       outside.uniforms.uStretch.value = 1 + warp * warp * 7;
-      outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * (1 - dusk);
-      // only the screens near the camera play, or just the one that is open
+      outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * clamp(1 - post, 0, 1);
+      // only the screen beside you plays; an opened film plays in the player instead
       media.forEach((m, i) => {
-        if (openIdx !== null ? i === openIdx : Math.abs(i - p) < 1 && !still && exitT < 0) m.play();
+        if (openIdx === null && Math.abs(i - p) < 1 && !still && exitT < 0) m.play();
         else m.pause();
       });
       draw(null);
@@ -869,6 +978,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const resize = () => {
       w = Math.max(1, root.clientWidth);
       h = Math.max(1, root.clientHeight);
+      setSize({ w, h });
       renderer.setPixelRatio(clamp(window.devicePixelRatio || 1, 1.5, 2));
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
@@ -969,6 +1079,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
 
     const onKey = (e: KeyboardEvent) => {
       const k = e.key;
+      // the player keeps its own arrow keys and space
+      if (e.target instanceof HTMLVideoElement && k !== "Escape") return;
       if (exitT >= 0) return;
       if (openIdx !== null) {
         if (k === "Escape") open(null);
@@ -1027,7 +1139,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       canvas.removeEventListener("click", onClick);
       clearTimeout(wheelTimer);
       clearTimeout(pastTimer);
-      for (const m of media) m.dispose();
+      for (const m of [...media, ...frames.flat()]) m.dispose();
       blank.dispose();
       for (const o of outside.objects) {
         o.geometry.dispose();
@@ -1064,7 +1176,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       >
         <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 block size-full" />
 
-        <div aria-live="polite" className={cn("pointer-events-none absolute inset-x-0 bottom-0 p-4 transition-opacity duration-300 @lg:p-8 @4xl:p-10", leaving && "opacity-0")}>
+        <div aria-live="polite" className={cn("pointer-events-none absolute inset-x-0 bottom-0 p-4 transition-opacity duration-300 @lg:p-8 @4xl:p-10", (leaving || opened !== null) && "opacity-0")}>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={shown}
@@ -1091,7 +1203,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
           aria-label="Pieces"
           className={cn(
             "absolute top-1/2 right-3 flex -translate-y-1/2 flex-col items-end gap-0.5 transition-opacity duration-300 @lg:right-6",
-            opened !== null && "pointer-events-none opacity-30",
+            opened !== null && "pointer-events-none opacity-0",
             leaving && "pointer-events-none opacity-0",
           )}
         >
@@ -1125,6 +1237,10 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
 
         {shown === n - 1 && opened === null && !leaving && (
           <p className="pointer-events-none absolute inset-x-0 top-6 text-center text-xs opacity-70">Keep scrolling to continue</p>
+        )}
+
+        {opened !== null && items[opened] && (
+          <Detail key={opened} item={items[opened]} size={size} count={`${pad(opened + 1)} / ${pad(n)}`} />
         )}
 
         <AnimatePresence>

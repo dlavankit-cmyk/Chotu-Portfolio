@@ -1,14 +1,16 @@
-import { motion } from "motion/react";
+import type { RefObject } from "react";
+import type { DoorRect } from "@/components/intro/Doorway";
 
 /** Where the corridor lets you out. The words and links here are placeholders. */
-export function EndPage({ onBack }: { onBack: () => void }) {
+type Props = {
+  buttonRef: RefObject<HTMLButtonElement | null>;
+  buttonHidden: boolean;
+  onBack: (from: DoorRect) => void;
+};
+
+export function EndPage({ buttonRef, buttonHidden, onBack }: Props) {
   return (
-    <motion.section
-      className="absolute inset-0 overflow-y-auto bg-background"
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.6 }}
-    >
+    <section className="absolute inset-0 overflow-y-auto bg-background">
       <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center gap-10 px-6 py-16">
         <h1 className="text-4xl leading-tight font-semibold tracking-tight text-balance sm:text-6xl">
           Have something to film?
@@ -21,10 +23,18 @@ export function EndPage({ onBack }: { onBack: () => void }) {
             </div>
           ))}
         </dl>
-        <button type="button" onClick={onBack} className="door-button self-start">
+        <button
+          ref={buttonRef}
+          type="button"
+          onClick={(e) => {
+            const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+            onBack({ left, top, width, height });
+          }}
+          className={buttonHidden ? "door-button invisible self-center" : "door-button self-center"}
+        >
           Back to the corridor
         </button>
       </div>
-    </motion.section>
+    </section>
   );
 }

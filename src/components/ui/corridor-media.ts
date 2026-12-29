@@ -78,7 +78,7 @@ export function createMedia(poster?: string, video?: string) {
     },
     /** What to draw right now, or null for the placeholder. */
     current() {
-      if (el.readyState >= 2 && el.videoWidth) return { texture: film as Texture, aspect: el.videoWidth / el.videoHeight };
+      if (video && el.readyState >= 2 && el.videoWidth) return { texture: film as Texture, aspect: el.videoWidth / el.videoHeight };
       const image = still.image as HTMLImageElement | undefined;
       return stillReady && image ? { texture: still, aspect: image.width / image.height } : null;
     },

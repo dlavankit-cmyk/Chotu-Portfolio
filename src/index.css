@@ -68,3 +68,11 @@ body {
 .tunnel-arriving [data-slot="gallery-corridor"] > :not(canvas) {
   opacity: 0;
 }
+
+/* The doorway's hairline on the way out; the corridor behind it is clipped to match. */
+.door-frame {
+  position: absolute;
+  z-index: 11;
+  pointer-events: none;
+  border: 1px solid rgb(244 244 242 / 0.75);
+}

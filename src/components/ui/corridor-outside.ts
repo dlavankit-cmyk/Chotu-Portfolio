@@ -37,7 +37,7 @@ varying float vSize;
 void main() {
   vec4 mv = modelViewMatrix * vec4(around(along()), 1.0);
   gl_Position = projectionMatrix * mv;
-  vSize = clamp(uPx * (40.0 + 90.0 * fract(aSeed.z * 7.31)) / max(-mv.z, 1.0), 2.0, 48.0 * uPx);
+  vSize = clamp(uPx * (24.0 + 46.0 * fract(aSeed.z * 7.31)) / max(-mv.z, 1.0), 1.5, 22.0 * uPx);
   gl_PointSize = vSize;
   vColor = aColor;
   vA = smoothstep(1.0, 5.0, -mv.z) * (1.0 - smoothstep(24.0, 56.0, -mv.z));
@@ -53,7 +53,7 @@ void main() {
   float soft = 1.5 / vSize;
   // a lens disc: flat middle, slightly brighter rim
   float disc = (1.0 - smoothstep(1.0 - soft * 2.0, 1.0, r)) * (0.55 + 0.45 * smoothstep(0.55, 0.92, r));
-  gl_FragColor = vec4(vColor * disc * vA * uFade * 0.55, 1.0);
+  gl_FragColor = vec4(vColor * disc * vA * uFade * 0.16, 1.0);
 }`;
 
 const STREAK_VERTEX = /* glsl */ `
@@ -73,7 +73,7 @@ uniform float uFade;
 varying vec3 vColor;
 varying float vA;
 void main() {
-  gl_FragColor = vec4(vColor * vA * uFade * 0.8, 1.0);
+  gl_FragColor = vec4(vColor * vA * uFade * 0.22, 1.0);
 }`;
 
 // the same off-white as the grid lines and type
@@ -123,8 +123,8 @@ export function buildOutside() {
       depthTest: false,
       depthWrite: false,
     });
-  const dots = new Points(geometry(230, 1), material(DOT_VERTEX, DOT_FRAGMENT));
-  const streaks = new LineSegments(geometry(130, 2), material(STREAK_VERTEX, STREAK_FRAGMENT));
+  const dots = new Points(geometry(150, 1), material(DOT_VERTEX, DOT_FRAGMENT));
+  const streaks = new LineSegments(geometry(80, 2), material(STREAK_VERTEX, STREAK_FRAGMENT));
   const objects = [dots, streaks];
   for (const o of objects) {
     o.frustumCulled = false;
