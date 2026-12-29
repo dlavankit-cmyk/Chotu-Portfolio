@@ -122,7 +122,7 @@ varying vec3 vColor;
 const float SPAN = 64.0;
 const vec3 INK = vec3(0.957, 0.957, 0.949); // the same off-white as the grid lines and type
 vec3 spine(float t) {
-  return vec3(0.0, 0.0, -t);
+  return vec3(5.5 * sin(t * 0.05) + 1.6 * sin(t * 0.12 + 1.0), 1.3 * sin(t * 0.06 + 0.5), -t);
 }
 float along() { return uCamT - 3.0 + mod(aSeed.z - uTime * aSeed.w - uCamT, SPAN); }
 vec3 around(float t) { return spine(t) + vec3(cos(aSeed.x) * aSeed.y, sin(aSeed.x) * aSeed.y, 0.0); }`;

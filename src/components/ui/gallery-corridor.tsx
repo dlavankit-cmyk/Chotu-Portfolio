@@ -115,11 +115,16 @@ const hash = (n: number) => {
 };
 const pad = (n: number) => String(n).padStart(2, "0");
 
-// the corridor runs dead straight, so its lines do too
-const spine = (t: number, out = new Vector3()) => out.set(0, 0, -t);
+const spine = (t: number, out = new Vector3()) =>
+  out.set(5.5 * Math.sin(t * 0.05) + 1.6 * Math.sin(t * 0.12 + 1), 1.3 * Math.sin(t * 0.06 + 0.5), -t);
+const bend = (t: number) => -5.5 * 0.0025 * Math.sin(t * 0.05) - 1.6 * 0.0144 * Math.sin(t * 0.12 + 1);
 
 function frameAt(t: number) {
-  const tangent = new Vector3(0, 0, -1);
+  const tangent = new Vector3(
+    0.275 * Math.cos(t * 0.05) + 0.192 * Math.cos(t * 0.12 + 1),
+    0.078 * Math.cos(t * 0.06 + 0.5),
+    -1,
+  ).normalize();
   const up = new Vector3(0, 1, 0).addScaledVector(tangent, -tangent.y).normalize();
   const right = new Vector3().crossVectors(tangent, up).normalize();
   return { center: spine(t), up, right };
@@ -282,7 +287,7 @@ function buildPanel(pl: Place) {
 }
 
 // darkness by distance along the corridor. Walls and screens share it, so everything sinks into the
-// far end together
+// far end together, and it is complete before the bend can cut an edge into the dark
 const HAZE = /* glsl */ `
 float haze(float ahead, float warp) {
   float d = max(ahead, 0.0) / (13.0 + 9.0 * warp);
@@ -400,10 +405,10 @@ void main() {
   // The grid is white. Only the lines that run straight down the corridor take the colour, in one
   // strip along their length: at rest just their far tips, on the move a little more of them.
   float flow = max(uFlow, uWarp);
-  float lit = smoothstep(mix(9.0, 0.5, flow), mix(14.0, 8.0, flow), ahead) * l.x / max(cells, 1e-3);
+  float lit = smoothstep(mix(8.0, 0.0, flow), mix(13.0, 5.5, flow), ahead) * l.x / max(cells, 1e-3);
   lit *= mix(0.95, 0.9, flow);
-  ink = mix(ink, strip(ahead * 0.055 - uCharge * 0.008), lit);
-  a = min(1.0, a * (1.0 + 0.7 * lit));
+  ink = mix(ink, strip(0.2 + ahead * 0.065 - uCharge * 0.008), lit);
+  a = min(1.0, a * (1.0 + mix(0.7, 1.3, flow) * lit));
   vec3 col = mix(surf, ink, line * a);
   // colour carries slightly further into the dark than white does
   col = mix(uBg, col, haze(ahead * (1.0 - 0.32 * lit), uWarp));
@@ -770,8 +775,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const all = [...pieces, ...stills];
 
     // Where you stand for each screen. Walking up, this is the first spot that faces it squarely
-    // enough, or earlier if going closer would push its sides out of view. Films differ in width,
-    // so every screen gets its own.
+    // enough, or earlier if going closer would push its sides out of view. The corridor bends, so
+    // every screen gets its own.
     type Pose = { t: number; look: Vector3; step: Vector2 };
     let poses: Pose[] = [];
     const measurePoses = (fov: number, aspect: number) => {
@@ -1033,7 +1038,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       tmp.copy(gaze).addScaledVector(fr.right, look.x * 0.35).addScaledVector(fr.up, look.y * 0.25);
       camera.up.copy(fr.up);
       camera.lookAt(tmp);
-      const lean2 = still ? 0 : clamp(-vel * 0.006, -0.025, 0.025);
+      const lean2 = still ? 0 : clamp(bend(camT + 4) * 6, -0.05, 0.05) + clamp(-vel * 0.006, -0.025, 0.025);
       roll += (lean2 - roll) * (1 - Math.exp(-dt * 2.5));
       camera.rotateZ(roll);
       const fov = baseFov() + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34);
