@@ -229,7 +229,7 @@ export function Intro({ leaving, onEnter }: Props) {
 
   return (
     <div ref={root} className={leaving ? "intro intro-leaving" : "intro"}>
-      <h1 className="sr-only">{`${intro.hello} ${intro.name}, ${intro.lines.join(", ")}`}</h1>
+      <h1 className="sr-only">{`${intro.hello} ${intro.name}, ${intro.lines.join(" ")}`}</h1>
 
       <div aria-hidden="true">
         <p data-part="hello" className="intro-at text-[26px] font-medium">
