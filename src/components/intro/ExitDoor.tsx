@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { motion } from "motion/react";
+import { ButtonLabel } from "./ButtonLabel";
 import { doorSteps, type DoorRect } from "./Doorway";
 
 type Props = {
@@ -36,8 +37,9 @@ export function ExitDoor({ active, target, label, onDone, children }: Props) {
         <motion.div
           aria-hidden="true"
           className="door-frame"
-          initial={steps[0]}
+          initial={{ ...steps[0], borderRadius: 0 }}
           animate={{
+            borderRadius: [0, 0, 0, steps[3].height / 2],
             left: steps.map((r) => r.left),
             top: steps.map((r) => r.top),
             width: steps.map((r) => r.width),
@@ -46,9 +48,9 @@ export function ExitDoor({ active, target, label, onDone, children }: Props) {
           transition={{ ...timing, ease: [...timing.ease] }}
           // the corridor is cut to the frame on every tick, so the two can never drift apart
           onUpdate={(v) => {
-            const [left, top, width, height] = [v.left, v.top, v.width, v.height].map((n) => parseFloat(String(n)));
+            const [left, top, width, height, round] = [v.left, v.top, v.width, v.height, v.borderRadius].map((n) => parseFloat(String(n)));
             if (page.current)
-              page.current.style.clipPath = `inset(${top}px ${vw - left - width}px ${vh - top - height}px ${left}px)`;
+              page.current.style.clipPath = `inset(${top}px ${vw - left - width}px ${vh - top - height}px ${left}px round ${round}px)`;
           }}
           onAnimationComplete={onDone}
         >
@@ -58,7 +60,7 @@ export function ExitDoor({ active, target, label, onDone, children }: Props) {
             animate={{ opacity: 1 }}
             transition={{ delay: 1.15, duration: 0.25 }}
           >
-            {label}
+            <ButtonLabel text={label} />
           </motion.div>
         </motion.div>
       )}

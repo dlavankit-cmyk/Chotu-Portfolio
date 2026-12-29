@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { GalleryCorridor } from "@/components/ui/gallery-corridor";
 import { Doorway, type DoorRect } from "@/components/intro/Doorway";
+import { Intro } from "@/components/intro/Intro";
 import { ExitDoor } from "@/components/intro/ExitDoor";
 import { EndPage } from "@/components/end/EndPage";
+import { intro } from "@/content/intro";
 import { projects } from "@/content/projects";
 
 const BACK = "Back to the corridor";
 
 export default function App() {
-  // door: null on the first screen, otherwise where the clicked button was
+  // door: null while the opening plays, otherwise where the clicked button was
   const [door, setDoor] = useState<DoorRect | null>(null);
   const [stage, setStage] = useState<"entering" | "inside" | "leaving" | "ended">("entering");
-  const [label, setLabel] = useState("Watch my work");
+  const [label, setLabel] = useState(intro.button);
   const tunnel = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const reduced = useReducedMotion();
@@ -50,7 +52,9 @@ export default function App() {
           {corridor}
         </ExitDoor>
       )}
-      {stage === "entering" && <Doorway door={door} label={label} onEnter={setDoor} onArrive={() => setStage("inside")} />}
+      {stage === "entering" && door && <Doorway door={door} label={label} onArrive={() => setStage("inside")} />}
+      {/* stays a moment after the click, so its words fade while the button opens */}
+      {stage === "entering" && label !== BACK && <Intro leaving={door !== null} onEnter={setDoor} />}
     </main>
   );
 }

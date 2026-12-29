@@ -1,12 +1,12 @@
 import { motion, useReducedMotion } from "motion/react";
+import { ButtonLabel } from "./ButtonLabel";
 
 export type DoorRect = { left: number; top: number; width: number; height: number };
 
 type Props = {
-  door: DoorRect | null;
-  onEnter: (rect: DoorRect) => void;
+  door: DoorRect;
   onArrive: () => void;
-  label?: string;
+  label: string;
 };
 
 /** The two doorway sizes between the button and the full screen. */
@@ -22,31 +22,15 @@ export function doorSteps() {
   return { vw, vh, small: centred(1), held: centred(1.18) };
 }
 
-// the corridor's cross-section is 6 cells by 5, so the door takes the same shape
-const RATIO = 6 / 5;
+// the corridor's cross-section is 8 cells by 7, so the door takes the same shape
+const RATIO = 8 / 7;
 
 /**
- * The blank screen and its one button. On click the button becomes a window onto the
+ * The pressed button becomes a window onto the
  * corridor, takes the corridor's proportions, then widens until you are through it.
  */
-export function Doorway({ door, onEnter, onArrive, label = "Watch my work" }: Props) {
+export function Doorway({ door, onArrive, label }: Props) {
   const reduced = useReducedMotion();
-
-  if (!door)
-    return (
-      <div className="absolute inset-0 grid place-items-center bg-background">
-        <button
-          type="button"
-          onClick={(e) => {
-            const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-            onEnter({ left, top, width, height });
-          }}
-          className="door-button"
-        >
-          Watch my work
-        </button>
-      </div>
-    );
 
   if (reduced)
     return (
@@ -66,8 +50,9 @@ export function Doorway({ door, onEnter, onArrive, label = "Watch my work" }: Pr
     <motion.div
       aria-hidden="true"
       className="door"
-      initial={door}
+      initial={{ ...door, borderRadius: door.height / 2 }}
       animate={{
+        borderRadius: [door.height / 2, 0, 0, 0],
         left: [door.left, small.left, held.left, -4],
         top: [door.top, small.top, held.top, -4],
         width: [door.width, small.width, held.width, vw + 8],
@@ -83,7 +68,7 @@ export function Doorway({ door, onEnter, onArrive, label = "Watch my work" }: Pr
         animate={{ opacity: 0 }}
         transition={{ duration: 0.25, delay: 0.05 }}
       >
-        {label}
+        <ButtonLabel text={label} />
       </motion.div>
     </motion.div>
   );
