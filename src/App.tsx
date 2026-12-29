@@ -4,6 +4,7 @@ import { GalleryCorridor } from "@/components/ui/gallery-corridor";
 import { Doorway, type DoorRect } from "@/components/intro/Doorway";
 import { Intro } from "@/components/intro/Intro";
 import { ExitDoor } from "@/components/intro/ExitDoor";
+import { Grain } from "@/components/Grain";
 import { EndPage } from "@/components/end/EndPage";
 import { intro } from "@/content/intro";
 import { projects } from "@/content/projects";
@@ -55,6 +56,7 @@ export default function App() {
       {stage === "entering" && door && <Doorway door={door} label={label} onArrive={() => setStage("inside")} />}
       {/* stays a moment after the click, so its words fade while the button opens */}
       {stage === "entering" && label !== BACK && <Intro leaving={door !== null} onEnter={setDoor} />}
+      <Grain />
     </main>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { intro } from "@/content/intro";
-import { buildCamera } from "./camera-model";
+import { loadCamera } from "./camera-model";
 import { ButtonLabel } from "./ButtonLabel";
 import type { DoorRect } from "./Doorway";
 
@@ -12,18 +12,19 @@ type Props = {
 };
 
 // One shape carries the whole opening. A record light bounces up while the greeting rises, lands and
-// bursts into a frame running his photos, then flips over: its other side is a camera.
+// bursts into a frame running his photos. The frame rounds off into the glass of a lens with the last
+// photo still in it, and the view pulls back to show the camera that glass belongs to.
 const HIT = 0.85; // the light lands and becomes the frame
-const SHUT = 2.55; // the frame starts to turn
-const LENS = 2.67; // edge-on: from here it is the camera
-const WORDS = 3.35; // the lines and the button follow
-const END = 4.25;
+const SHUT = 2.5; // the frame starts to round off
+const LENS = 2.95; // it is the front glass of the camera
+const WORDS = LENS + 0.55; // the lines and the button follow
+const END = LENS + 1.5;
 
 const DOT = 22;
 const FRAME = { w: 168, h: 112, y: -20 };
-const CAMERA = { w: 300, h: 260, y: -113 };
+const CAMERA = { w: 520, h: 340, y: -104 };
 /** The angle it comes to rest at, three-quarters on. */
-const REST = { turn: -0.5, tilt: 0.2 };
+const REST = { turn: -0.52, tilt: 0.2 };
 const LEAP = 130;
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -32,6 +33,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const out = (x: number) => 1 - (1 - x) ** 3;
 const outHard = (x: number) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
 const inOut = (x: number) => x * x * (3 - 2 * x);
+/** Quick away, long to come to rest. */
+const settle = (x: number) => 1 - (1 - x) ** 4 * (1 + 4 * x * 0.5);
 /** Leaves at 1, swings past 0 and settles on it. */
 const wobble = (x: number, speed = 13, damp = 6) => (x < 0 ? 0 : Math.exp(-damp * x) * Math.cos(speed * x));
 
@@ -56,6 +59,7 @@ export function Intro({ leaving, onEnter }: Props) {
     const frame = get("frame");
     const strip = get("strip");
     const stage = get<HTMLCanvasElement>("camera");
+    const corners = [...frame.querySelectorAll("b")];
     const hello = get("hello");
     const name = get("name");
     const words = [...el.querySelectorAll<HTMLElement>('[data-part="word"]')];
@@ -69,21 +73,13 @@ export function Intro({ leaving, onEnter }: Props) {
       });
     };
 
-    let camera: ReturnType<typeof buildCamera> | null = null;
-    try {
-      camera = buildCamera(stage, intro.plate, intro.lens);
-      camera.resize(CAMERA.w, CAMERA.h);
-    } catch {
-      // no WebGL here: the words carry the opening on their own
-    }
+    let camera: Awaited<ReturnType<typeof loadCamera>> | null = null;
     const look = { x: 0, y: 0 };
     const pointer = { x: 0, y: 0 };
-    let blink = END + 1.5;
 
     const draw = (t: number, dt: number) => {
       // the shape: light, then frame
       let w: number, h: number, r: number, y: number;
-      let turn = 0;
       if (t < HIT) {
         const u = (t / HIT) * 2 - 1; // hangs at the top, quick at both ends
         const rush = u * u * out(seg(t, 0, 0.12));
@@ -99,66 +95,67 @@ export function Intro({ leaving, onEnter }: Props) {
         r = 12;
         y = FRAME.y * k;
       } else {
-        // swings edge-on while it moves up to where the camera will stand
-        const k = seg(t, SHUT, LENS) ** 1.6;
-        w = FRAME.w;
+        // the sides close in to a circle, in place
+        const k = inOut(seg(t, SHUT, LENS));
+        w = mix(FRAME.w, FRAME.h, k);
         h = FRAME.h;
-        r = 12;
-        y = mix(FRAME.y, CAMERA.y, k * 0.6);
-        turn = k * 90;
+        r = mix(12, FRAME.h / 2, k);
+        y = FRAME.y;
       }
       body.style.width = `${w}px`;
       body.style.height = `${h}px`;
       body.style.borderRadius = `${r}px`;
-      body.style.transform = `translate(-50%, -50%) translateY(${y}px) perspective(700px) rotateY(${turn}deg)`;
-      body.style.visibility = t < LENS ? "visible" : "hidden";
+      body.style.transform = `translate(-50%, -50%) translateY(${y}px)`;
+      body.style.visibility = t < LENS || !camera ? "visible" : "hidden";
 
       // the red shrinks back to a record light in the corner
       const shrink = outHard(seg(t, HIT + 0.02, HIT + 0.5));
       const cx = mix(w / 2, w - 14, shrink);
       const cy = mix(h / 2, 14, shrink);
-      rec.style.clipPath = t < HIT ? "none" : `circle(${mix(110, 4, shrink)}px at ${cx}px ${cy}px)`;
+      rec.style.clipPath = t < HIT ? "none" : `circle(${mix(110, 4, shrink) * (1 - inOut(seg(t, SHUT, SHUT + 0.2)))}px at ${cx}px ${cy}px)`;
 
       // shots cut past, each one sliding in
       const beat = (t - HIT - 0.3) / 0.25;
       const step = Math.min(intro.shots - 1, Math.max(0, Math.floor(beat)));
       const at = Math.min(intro.shots - 1, step + (beat > 0 ? outHard(clamp(beat - step)) : 0));
       strip.style.transform = `translateX(${-FRAME.w * at}px)`;
+      corners.forEach((c) => (c.style.opacity = String(1 - seg(t, SHUT, SHUT + 0.15))));
+
       // words
       rise(hello, t, 0.05, 0.075);
       const knocked = seg(t, HIT - 0.03, HIT + 0.05);
       hello.style.opacity = String(1 - knocked);
       hello.style.transform = `translate(-50%, -50%) translateY(${knocked * 14}px)`;
       rise(name, t, HIT + 0.04, 0.034);
-      name.style.opacity = String(1 - seg(t, LENS - 0.06, LENS + 0.02));
-      name.style.letterSpacing = `${0.12 * (1 - inOut(seg(t, SHUT - 0.1, LENS)))}em`;
+      name.style.opacity = String(1 - inOut(seg(t, SHUT + 0.05, SHUT + 0.3)));
+      name.style.letterSpacing = "0.12em";
       name.style.transform = `translate(-50%, -50%) translateY(${62 + 14 * wobble(t - HIT, 11, 7)}px)`;
       words.forEach((c, i) => (c.style.opacity = String(inOut(seg(t, WORDS + i * 0.12, WORDS + i * 0.12 + 0.45)))));
 
-      stage.style.visibility = t < LENS ? "hidden" : "visible";
-      if (t < LENS || !camera) return;
-      // carries the turn on into the camera, which swings past its mark and settles, zooms, focuses,
-      // then follows the pointer and works its shutter now and then
+      stage.style.visibility = t < SHUT ? "hidden" : "visible";
+      if (t < SHUT || !camera) return;
+      // the camera comes up out of the dark around the photo; then the view draws back, the camera turns
+      // three-quarters on while its rings turn, and from there it follows the pointer
+      stage.style.opacity = String(inOut(seg(t, SHUT + 0.12, LENS)));
       const s = t - LENS;
-      const goal = s < 0.9 ? { x: 0, y: 0 } : pointer;
-      const ease = 1 - Math.exp(-dt * 5);
+      const goal = s < 1 ? { x: 0, y: 0 } : pointer;
+      const ease = 1 - Math.exp(-dt * 4);
       look.x += (goal.x - look.x) * ease;
       look.y += (goal.y - look.y) * ease;
-      if (t > blink + 0.3) blink = t + 2.5 + Math.random() * 3.5;
-      const lid = t < blink ? 1 : Math.abs(1 - 2 * seg(t, blink, blink + 0.3));
-      const spin = wobble(s, 6.2, 4.2);
-      const lift = wobble(s, 7, 6);
+      const back = settle(clamp(s / 1.35));
+      const swing = settle(clamp((s - 0.12) / 1.5));
+      const idle = seg(s, 1.2, 2.4);
       const fit = clamp((window.innerHeight / 2 - 12) / 190);
-      const drift = Math.min(1, s / 1.5);
-      stage.style.transform = `translate(-50%, -50%) translateY(${CAMERA.y * mix(0.9, 1, fit) + (FRAME.y - CAMERA.y) * 0.4 * lift}px) scale(${fit * (1 - 0.18 * lift)})`;
+      stage.style.transform = `translate(-50%, -50%) translateY(${mix(FRAME.y, CAMERA.y, back)}px) scale(${mix(1, fit, back)})`;
       camera.draw({
-        turn: REST.turn + (-Math.PI / 2 - REST.turn) * spin + look.x * 0.42 + Math.sin(t * 0.7) * 0.05 * drift,
-        tilt: REST.tilt + look.y * 0.28 + Math.sin(t * 0.9) * 0.025 * drift,
-        roll: 0.1 * lift + look.x * -0.04,
-        zoom: 1 - wobble(s - 0.35, 5, 5) * (s < 0.35 ? 0 : 1) - (s < 0.35 ? 1 : 0),
-        hole: (0.35 + 0.5 * out(seg(s, 0.4, 0.9))) * mix(0.15, 1, lid),
-        focus: -1.6 * (1 - inOut(seg(s, 0.3, 1.2))) + look.x * 0.5,
-        lamp: 2 + Math.sin(t * 3) * 1.2,
+        near: 1 - back,
+        turn: REST.turn * swing + look.x * 0.4 + Math.sin(t * 0.6) * 0.045 * idle,
+        tilt: REST.tilt * swing + look.y * 0.26 + Math.sin(t * 0.8) * 0.02 * idle,
+        roll: look.x * -0.03,
+        photo: 1 - inOut(seg(s, 0.1, 0.95)),
+        focus: -0.9 * (1 - inOut(seg(s, 0.2, 1.5))) + look.x * 0.35,
+        aperture: 0.7 * (1 - inOut(seg(s, 0.5, 1.7))) - look.y * 0.3,
+        sweep: -1 + 2 * (s < 2.2 ? seg(s, 0.3, 1.7) : ((t - LENS - 2.2) % 7) / 1.8),
       });
     };
 
@@ -167,11 +164,26 @@ export function Intro({ leaving, onEnter }: Props) {
     let t = 0;
     let over = false;
     let gone = false;
-    const finish = () => (t = Math.max(t, END));
+    let waiting = true;
+    loadCamera(stage, "intro/camera", intro.strip, intro.shots, FRAME.h)
+      .then((it) => {
+        if (gone) return it.dispose();
+        it.resize(CAMERA.w, CAMERA.h);
+        // draw once out of sight, so the first real frame does not stutter
+        it.draw({ near: 1, turn: 0, tilt: 0, roll: 0, photo: 1, focus: 0, aperture: 0, sweep: 0 });
+        camera = it;
+        if (reduced) draw(END + 2, 1);
+      })
+      // no WebGL here: the photo stays, round, and the words carry the opening
+      .catch(() => {})
+      .finally(() => (waiting = false));
+    const finish = () => (t = Math.max(t, waiting ? SHUT : END));
     const tick = (now: number) => {
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
       last = now;
       t += dt;
+      // the photo waits in its frame until the camera behind it is there
+      if (waiting) t = Math.min(t, SHUT);
       draw(t, dt);
       if (!over && t >= WORDS + 0.3) {
         over = true;
@@ -226,6 +238,7 @@ export function Intro({ leaving, onEnter }: Props) {
         <p data-part="name" className="intro-at text-[22px] font-medium">
           <Letters text={intro.name} />
         </p>
+        <canvas data-part="camera" className="intro-at invisible" style={{ width: CAMERA.w, height: CAMERA.h }} />
         <div data-part="body" className="intro-body">
           <div data-part="frame" className="absolute inset-0 bg-[#141416]">
             <div
@@ -239,7 +252,6 @@ export function Intro({ leaving, onEnter }: Props) {
           </div>
           <div data-part="rec" className="absolute inset-0 bg-[#ff2d2d]" />
         </div>
-        <canvas data-part="camera" className="intro-at invisible" style={{ width: CAMERA.w, height: CAMERA.h }} />
         <div className="intro-at intro-lines">
           {intro.lines.map((line) => (
             <p key={line} data-part="word" className="opacity-0">

@@ -184,3 +184,30 @@ body {
   pointer-events: none;
   border: 1px solid rgb(244 244 242 / 0.75);
 }
+
+/* Film grain over the whole site. The tile is drawn once in Grain.tsx and only ever shifted. */
+.grain {
+  position: fixed;
+  inset: -128px;
+  z-index: 50;
+  pointer-events: none;
+  background-size: 128px;
+  opacity: 0.085;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grain {
+    animation: grain 0.9s steps(1) infinite;
+  }
+}
+
+@keyframes grain {
+  0% { transform: translate(0, 0); }
+  12% { transform: translate(-47px, 31px); }
+  25% { transform: translate(61px, -83px); }
+  37% { transform: translate(-93px, -22px); }
+  50% { transform: translate(28px, 97px); }
+  62% { transform: translate(104px, 45px); }
+  75% { transform: translate(-71px, -109px); }
+  87% { transform: translate(39px, -57px); }
+}

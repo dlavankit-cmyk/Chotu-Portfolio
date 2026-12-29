@@ -115,16 +115,11 @@ const hash = (n: number) => {
 };
 const pad = (n: number) => String(n).padStart(2, "0");
 
-const spine = (t: number, out = new Vector3()) =>
-  out.set(5.5 * Math.sin(t * 0.05) + 1.6 * Math.sin(t * 0.12 + 1), 1.3 * Math.sin(t * 0.06 + 0.5), -t);
-const bend = (t: number) => -5.5 * 0.0025 * Math.sin(t * 0.05) - 1.6 * 0.0144 * Math.sin(t * 0.12 + 1);
+// the corridor runs dead straight, so its lines do too
+const spine = (t: number, out = new Vector3()) => out.set(0, 0, -t);
 
 function frameAt(t: number) {
-  const tangent = new Vector3(
-    0.275 * Math.cos(t * 0.05) + 0.192 * Math.cos(t * 0.12 + 1),
-    0.078 * Math.cos(t * 0.06 + 0.5),
-    -1,
-  ).normalize();
+  const tangent = new Vector3(0, 0, -1);
   const up = new Vector3(0, 1, 0).addScaledVector(tangent, -tangent.y).normalize();
   const right = new Vector3().crossVectors(tangent, up).normalize();
   return { center: spine(t), up, right };
@@ -287,7 +282,7 @@ function buildPanel(pl: Place) {
 }
 
 // darkness by distance along the corridor. Walls and screens share it, so everything sinks into the
-// far end together, and it is complete before the bend can cut an edge into the dark
+// far end together
 const HAZE = /* glsl */ `
 float haze(float ahead, float warp) {
   float d = max(ahead, 0.0) / (13.0 + 9.0 * warp);
@@ -346,56 +341,16 @@ float lineOf(float t) {
   for (int i = 0; i < ${LIGHTS}; i++) g -= clamp((t - uBays[i].x) / uBays[i].y, 0.0, 1.0) * uBays[i].z;
   return g;
 }
-// Lightning that keeps to the grid: each bolt runs down the corridor along one line, jumping sideways
-// at the crossings. Returns its white-hot core and the glow around it.
-vec2 lightning(vec2 g, vec2 q, float from) {
-  vec2 lit = vec2(0.0);
-  float row = floor(g.y);
-  float ring = floor(g.y + 0.5);
-  float col = floor(g.x + 0.5);
-  for (int i = 0; i < 6; i++) {
-    float b = float(i);
-    float run = uCharge * (0.8 + 0.4 * hash(b + 0.5)) / 46.0 + b / 6.0;
-    float seed = floor(run) * 7.0 + b * 31.0;
-    float home = 2.0 + floor(hash(seed) * 33.0);
-    // lined up with the camera, so the bolts come along as you walk
-    float behind = from - 3.0 + fract(run) * 46.0 - g.y;
-    float tail = step(0.0, behind) * exp(-behind * 0.2);
-    if (tail < 0.01) continue;
-    float here = home + floor(5.0 * wander(row * 0.55 + seed));
-    float a = home + floor(5.0 * wander((ring - 1.0) * 0.55 + seed));
-    float z = home + floor(5.0 * wander(ring * 0.55 + seed));
-    float onRing = step(min(a, z), g.x) * step(g.x, max(a, z)) * step(0.5, abs(a - z));
-    float onLine = 1.0 - step(0.5, abs(col - here));
-    float flicker = 0.65 + 0.35 * hash(floor(uTime * 18.0) + b * 5.0 + row);
-    float near = min(mix(9.0, q.x, onLine), mix(9.0, q.y, onRing));
-    lit += vec2(smoothstep(0.045, 0.0, near), exp(-near * 9.0)) * tail * flicker;
-  }
-  return min(lit, vec2(1.0));
+// The strip of colour in the long lines: ice, amber, pink, blue, and round again.
+vec3 strip(float x) {
+  x = fract(x) * 4.0;
+  vec3 ice = vec3(0.74, 0.84, 0.90);
+  vec3 amber = vec3(0.93, 0.68, 0.36);
+  vec3 pink = vec3(0.80, 0.45, 0.70);
+  vec3 blue = vec3(0.16, 0.34, 0.95);
+  float k = smoothstep(0.0, 1.0, fract(x));
+  return x < 1.0 ? mix(ice, amber, k) : x < 2.0 ? mix(amber, pink, k) : x < 3.0 ? mix(pink, blue, k) : mix(blue, ice, k);
 }
-// Two bands of light on cobalt: each goes from ice through amber and pink into the blue, and the
-// second one burns out to orange and red at its edge.
-vec3 bands(float x) {
-  x = fract(x);
-  vec3 deep = vec3(0.01, 0.02, 0.07);
-  vec3 cobalt = vec3(0.02, 0.22, 0.80);
-  vec3 ice = vec3(0.72, 0.82, 0.87);
-  vec3 amber = vec3(0.90, 0.68, 0.38);
-  vec3 pink = vec3(0.80, 0.46, 0.68);
-  vec3 orange = vec3(1.0, 0.50, 0.08);
-  vec3 c = mix(deep, cobalt, smoothstep(0.0, 0.07, x));
-  c = mix(c, ice, smoothstep(0.06, 0.13, x));
-  c = mix(c, amber, smoothstep(0.17, 0.23, x));
-  c = mix(c, pink, smoothstep(0.23, 0.29, x));
-  c = mix(c, cobalt, smoothstep(0.29, 0.38, x));
-  c = mix(c, pink, smoothstep(0.58, 0.66, x));
-  c = mix(c, amber, smoothstep(0.66, 0.71, x));
-  c = mix(c, ice, smoothstep(0.71, 0.77, x));
-  c = mix(c, orange, smoothstep(0.84, 0.90, x));
-  c = mix(c, vec3(0.45, 0.04, 0.0), smoothstep(0.90, 0.95, x));
-  return mix(c, deep, smoothstep(0.95, 1.0, x));
-}
-float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 ${HAZE}
 void main() {
   vec2 oc = (uOpenRect.xy + uOpenRect.zw) * 0.5;
@@ -442,24 +397,16 @@ void main() {
   ink = mix(ink, uLine, front * (1.0 - uDark) * 0.5);
   a = max(a, front);
 
-  // At rest the grid is white and the colour waits at the far end. Walking brings it down the
-  // corridor to you and past you; stopping lets it draw back.
+  // The grid is white. Only the lines that run straight down the corridor take the colour, in one
+  // strip along their length: at rest just their far tips, on the move a little more of them.
   float flow = max(uFlow, uWarp);
-  float edge = mix(10.5, -9.0, flow);
-  float lit = smoothstep(edge - 4.0, edge + 4.0, ahead) * shown;
-  float speck = grain(floor(gl_FragCoord.xy / max(1.0, uPx * 0.75)) + floor(uTime * 12.0) * 17.0) - 0.5;
-  vec3 tone = bands(ahead * 0.075 - uCharge * 0.012 + vST.x / ${PERIM.toFixed(2)});
-  tone = max(tone * (1.0 + speck * 0.9) + speck * 0.05, 0.0);
-  ink = mix(ink, max(tone * 1.25, vec3(0.03, 0.13, 0.42)), lit);
-  a = min(1.0, a * mix(1.0, 2.1, lit));
-
+  float lit = smoothstep(mix(9.0, 0.5, flow), mix(14.0, 8.0, flow), ahead) * l.x / max(cells, 1e-3);
+  lit *= mix(0.95, 0.9, flow);
+  ink = mix(ink, strip(ahead * 0.055 - uCharge * 0.008), lit);
+  a = min(1.0, a * (1.0 + 0.7 * lit));
   vec3 col = mix(surf, ink, line * a);
-  // the light also washes over the walls between the lines, soft and grainy
-  col += tone * lit * mix(0.26, 0.20, flow);
-  vec2 bolt = lightning(g, q, lineOf(uCamT)) * flow * shown;
-  col += tone * bolt.y * 0.1 + mix(tone, vec3(1.0), 0.2) * bolt.x * 0.32;
-  // the coloured light carries a little further into the dark than the white grid does
-  col = mix(uBg, col, mix(haze(ahead, uWarp), haze(ahead * mix(0.62, 0.78, flow), uWarp), lit));
+  // colour carries slightly further into the dark than white does
+  col = mix(uBg, col, haze(ahead * (1.0 - 0.32 * lit), uWarp));
   col = mix(col, uBg, uDim);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -823,8 +770,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const all = [...pieces, ...stills];
 
     // Where you stand for each screen. Walking up, this is the first spot that faces it squarely
-    // enough, or earlier if going closer would push its sides out of view. The corridor bends, so
-    // every screen gets its own.
+    // enough, or earlier if going closer would push its sides out of view. Films differ in width,
+    // so every screen gets its own.
     type Pose = { t: number; look: Vector3; step: Vector2 };
     let poses: Pose[] = [];
     const measurePoses = (fov: number, aspect: number) => {
@@ -1086,7 +1033,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       tmp.copy(gaze).addScaledVector(fr.right, look.x * 0.35).addScaledVector(fr.up, look.y * 0.25);
       camera.up.copy(fr.up);
       camera.lookAt(tmp);
-      const lean2 = still ? 0 : clamp(bend(camT + 4) * 6, -0.05, 0.05) + clamp(-vel * 0.006, -0.025, 0.025);
+      const lean2 = still ? 0 : clamp(-vel * 0.006, -0.025, 0.025);
       roll += (lean2 - roll) * (1 - Math.exp(-dt * 2.5));
       camera.rotateZ(roll);
       const fov = baseFov() + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34);
