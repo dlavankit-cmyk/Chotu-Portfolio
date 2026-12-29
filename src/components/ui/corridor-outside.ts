@@ -64,26 +64,39 @@ void main() {
 }`;
 
 const FAR = /* glsl */ `
+// the whole sky wheels slowly round the Milky Way's own axis, so the band stays put and flows along itself
+vec3 wheel(vec3 d, float a) {
+  vec3 k = normalize(vec3(${POLE.join(", ")}));
+  return d * cos(a) + cross(k, d) * sin(a) + k * dot(k, d) * (1.0 - cos(a));
+}
 vec4 farAway(vec3 d) { return projectionMatrix * vec4(mat3(viewMatrix) * d * 100.0, 1.0); }`;
 
 const SKY_VERTEX = /* glsl */ `
-varying vec3 vDir;
+uniform float uTime;
+varying vec3 vDirA;
+varying vec3 vDirB;
 ${FAR}
 void main() {
-  vDir = position;
+  vDirA = wheel(position, uTime * 0.018);
+  vDirB = wheel(position, 2.0 - uTime * 0.027);
   gl_Position = farAway(position);
 }`;
 
 const SKY_FRAGMENT = /* glsl */ `
 uniform sampler2D uSky;
 uniform float uFade;
-varying vec3 vDir;
+varying vec3 vDirA;
+varying vec3 vDirB;
+vec3 sky(vec3 v) {
+  vec3 d = normalize(v);
+  return texture2D(uSky, vec2(atan(d.z, d.x) / 6.28318 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159 + 0.5)).rgb;
+}
 void main() {
-  vec3 d = normalize(vDir);
-  vec3 c = texture2D(uSky, vec2(atan(d.z, d.x) / 6.28318 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.14159 + 0.5)).rgb;
+  // two layers sliding past each other, so the clouds change shape as they go
+  vec3 c = sky(vDirA) * 0.65 + sky(vDirB) * 0.45;
   // a grain finer than one shade hides the steps an 8-bit screen shows in dark gradients
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor = vec4(max(c * uFade * 0.4 + grain / 255.0, 0.0), 1.0);
+  gl_FragColor = vec4(max(c * uFade * 0.22 + grain / 255.0, 0.0), 1.0);
 }`;
 
 const STAR_VERTEX = /* glsl */ `
@@ -93,7 +106,7 @@ uniform float uTime;
 varying vec3 vColor;
 ${FAR}
 void main() {
-  gl_Position = farAway(position);
+  gl_Position = farAway(wheel(position, -uTime * 0.018));
   gl_PointSize = aStar.x * uPx;
   float twinkle = 0.85 + 0.15 * sin(uTime * (0.4 + aStar.z) + position.x * 90.0);
   vColor = mix(vec3(0.78, 0.85, 1.0), vec3(1.0, 0.9, 0.8), aStar.z) * aStar.y * twinkle;
@@ -171,7 +184,7 @@ function starGeometry(count: number) {
     pos.push(...d);
     // most are faint pinpricks, a handful stand out
     const bright = Math.pow(rnd(i, 5), 5);
-    star.push(1.7 + bright * 1.9, 0.3 + bright * 0.65, rnd(i, 6));
+    star.push(1.7 + bright * 1.9, 0.24 + bright * 0.56, rnd(i, 6));
   }
   const geo = new BufferGeometry();
   geo.setAttribute("position", new Float32BufferAttribute(pos, 3));

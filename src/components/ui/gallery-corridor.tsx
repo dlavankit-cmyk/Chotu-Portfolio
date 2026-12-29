@@ -57,6 +57,8 @@ type Piece = {
   place: Place;
   mesh: Mesh<BufferGeometry, ShaderMaterial>;
   center: Vector3;
+  /** The middle of the screen itself; `center` floats a little in front of it. */
+  face: Vector3;
   color: Color;
   on: number;
   onAt: number;
@@ -70,7 +72,7 @@ const PERIM = 2 * (TW + TH);
 const EDGE: Record<Surface, number> = { floor: 0, right: TW, ceil: TW + TH, left: 2 * TW + TH };
 const START = 9.2;
 const SPACING = 16 * CELL;
-const BACK = 3.9;
+const BACK = 4.2;
 const EYE = 0.12;
 const LIGHTS = 24;
 const INTRO = 2.3;
@@ -78,13 +80,13 @@ const INTRO = 2.3;
 const WARP = 3;
 const OPEN = 1.05;
 const FADE = 0.45;
-/** How far the view turns from straight ahead (0) to the screen itself (1), on wide and tall windows. */
-const TURN = [0.72, 0.95];
 /** How far it also steps back towards the facing wall, so screens are seen less edge-on. */
-const STEP = 0.5;
+const STEP = 0.25;
+/** How far the screen you are at swings off its wall to face you: 0 stays flat, 1 is square on. */
+const SWING = 0.62;
 /** What is left of a screen while another one has the floor, and of the stills around the one that does. */
-const REST = 0.06;
-const STILLS = 0.5;
+const REST = 0.55;
+const STILLS = 0.65;
 // which wall each screen hangs on, and how far it sits off the even rhythm, in cells
 const SIDES: Surface[] = ["right", "left", "left", "right", "left", "right", "right", "left", "right", "left"];
 const SHIFT = [0, 0.8, -0.6, 0.4, -0.8, 0.6, -0.4, 0.8, 0, -0.6];
@@ -162,17 +164,21 @@ function placeFor(i: number, ratio: number): Place {
   return rect(SIDES[i % SIDES.length], (5 - h) / 2, h, centreOf(i), w);
 }
 
-/** Frames from the same film, scattered over the ceiling, floor and facing wall around it. */
+/** Frames from the same film, hung close round it: on the ceiling, on the floor, and further along its wall. */
 function placeStill(i: number, k: number, ratio: number): Place {
-  const flip = i % 2 === 1;
-  const tc = centreOf(i) + [1.2, 3.6, 6][k] * CELL;
+  const film = placeFor(i, ratio);
+  const right = film.surface === "right";
   if (k < 2) {
-    const surface: Surface = (k === 0) !== flip ? "ceil" : "floor";
-    const across = clamp(2.2 * ratio, 1.4, 3.4);
-    return rect(surface, (6 - across) * (k === 0 ? 0.2 : 0.8), across, tc, across / ratio);
+    const across = clamp(2.2 * ratio, 1.5, 3);
+    const near = 0.5;
+    const far = 6 - across - near;
+    // cells count away from the right wall on the ceiling and towards it on the floor
+    const at = (k === 0) === right ? near : far;
+    return rect(k === 0 ? "ceil" : "floor", at, across, film.tc + (k === 0 ? 0.9 : 0.3) * CELL, across / ratio);
   }
-  const facing: Surface = SIDES[i % SIDES.length] === "left" ? "right" : "left";
-  return rect(facing, flip ? 0.5 : 2.2, 2.3, tc, 2.3 * ratio);
+  const h = ratio < 1 ? 2.2 : 1.6;
+  const along = h * ratio;
+  return rect(film.surface, i % 2 ? 0.7 : 4.3 - h, h, film.t1 + (0.7 + along / 2) * CELL, along);
 }
 
 // art uv to wall coordinates, oriented so every piece reads upright from the walkway
@@ -343,7 +349,9 @@ void main() {
   a = mix(a, 1.0, uWarp);
 
   vec3 col = mix(surf, ink, line * a);
-  col = mix(col, uBg, smoothstep(10.0, 62.0, vDepth));
+  // haze by distance along the corridor: the walls are gone before the bend can cut an edge into the dark
+  float haze = max(ahead, 0.0) / (13.0 + 9.0 * uWarp);
+  col = mix(uBg, col, exp(-haze * haze));
   col = mix(col, uBg, uDim);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -353,6 +361,10 @@ attribute vec3 aNormal;
 uniform vec3 uFlatO;
 uniform vec3 uFlatX;
 uniform vec3 uFlatY;
+uniform vec3 uTurnO;
+uniform vec3 uTurnX;
+uniform vec3 uTurnY;
+uniform float uTurn;
 uniform vec2 uSize;
 uniform float uK;
 uniform float uHover;
@@ -362,6 +374,7 @@ varying float vK;
 void main() {
   vUv = uv;
   vec3 p = position + aNormal * (0.014 + uHover * 0.05);
+  p = mix(p, uTurnO + uTurnX * (uv.x - 0.5) * uSize.x + uTurnY * (uv.y - 0.5) * uSize.y, uTurn);
   // peel: one edge lets go first and the rest follows
   float k = clamp(uK * 1.45 - uv.x * 0.45, 0.0, 1.0);
   k = k * k * (3.0 - 2.0 * k);
@@ -469,7 +482,8 @@ void main() {
   c = mix(c, uTint, (1.0 - smoothstep(0.0, 0.012, edge)) * (0.35 + uHover * 0.65));
   c += uHover * 0.06;
   c = mix(uOff, c, uOn);
-  float seen = uFocus * uOn * (1.0 - smoothstep(10.0, 62.0, vDepth)) * (1.0 - uDim);
+  // haze only touches the ones you are not at; the film in focus stays solid
+  float seen = uFocus * uOn * mix(exp(-vDepth * vDepth / 400.0), 1.0, smoothstep(0.6, 1.0, uFocus)) * (1.0 - uDim);
   gl_FragColor = vec4(c, mix(seen, 1.0, vK));
 }`;
 
@@ -646,6 +660,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const ratio = items[index].ratio ?? 16 / 9;
       const place = still < 0 ? placeFor(index, ratio) : placeStill(index, still, ratio);
       const color = new Color().setStyle(items[index].color, RAW);
+      const mid = onWall(...wallST(place, 0.5, 0.5));
       const mesh = new Mesh(
         buildPanel(place),
         new ShaderMaterial({
@@ -671,14 +686,17 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             uFlatX: { value: new Vector3(1, 0, 0) },
             uFlatY: { value: new Vector3(0, 1, 0) },
             uK: { value: 0 },
+            uTurnO: { value: mid.p.clone() },
+            uTurnX: { value: new Vector3(1, 0, 0) },
+            uTurnY: { value: new Vector3(0, 1, 0) },
+            uTurn: { value: 0 },
           },
         }),
       );
       mesh.frustumCulled = false;
       mesh.userData.index = index;
       scene.add(mesh);
-      const mid = onWall(...wallST(place, 0.5, 0.5));
-      return { index, still, place, mesh, center: mid.p.addScaledVector(mid.n, 0.5), color, on: 0, onAt: -1, hover: 0 };
+      return { index, still, place, mesh, face: mid.p.clone(), center: mid.p.addScaledVector(mid.n, 0.5), color, on: 0, onAt: -1, hover: 0 };
     };
     const pieces = items.map((_, i) => makePiece(i, -1));
     const stills = frames.flatMap((set, i) => set.map((_, k) => makePiece(i, k)));
@@ -726,6 +744,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const ahead = new Vector3();
     const side = new Vector3();
     // 1 for the screen you are at, 0 for any other; halfway between two, neither holds the view
+    // the view picks a screen up early, keeps it centred, and lets go once it is being passed
+    const aimOf = (i: number) => smooth(clamp(i >= p ? 1.25 - (i - p) / 0.68 : 1.15 - (p - i) / 0.36, 0, 1));
     const focusOf = (i: number) => smooth(clamp(1 - Math.abs(i - p) / 0.62, 0, 1));
     const ZERO = new Vector2();
 
@@ -898,21 +918,33 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       spine(camT + 8, ahead).sub(camera.position).normalize();
       gaze.copy(ahead);
       for (const pc of pieces) {
-        const k = focusOf(pc.index) * attend;
-        if (k <= 0) continue;
         side.copy(pc.center).sub(spine(pc.place.tc, tmp));
-        camera.position.addScaledVector(side, -STEP * k);
-        tmp.copy(pc.center).sub(camera.position).normalize();
-        gaze.lerp(tmp, TURN[portrait ? 1 : 0] * k);
+        camera.position.addScaledVector(side, -STEP * aimOf(pc.index) * attend);
+      }
+      for (const pc of pieces) {
+        const k = aimOf(pc.index) * attend;
+        const u = pc.mesh.material.uniforms;
+        u.uTurn.value = k;
+        if (k <= 0) continue;
+        // swing off the wall towards the viewer, far enough out that no edge cuts into the wall
+        const normal = side.copy(pc.center).sub(pc.face).normalize();
+        tmp.copy(camera.position).sub(pc.face).normalize();
+        const facing = tmp.lerp(normal, 1 - SWING).normalize();
+        const sin = Math.sqrt(Math.max(0, 1 - facing.dot(normal) ** 2));
+        u.uTurnO.value.copy(pc.face).addScaledVector(normal, (pc.place.iw / 2) * sin + 0.08);
+        u.uTurnX.value.crossVectors(fr.up, facing).normalize();
+        u.uTurnY.value.crossVectors(facing, u.uTurnX.value);
+        tmp.lerpVectors(pc.face, u.uTurnO.value, k).sub(camera.position).normalize();
+        gaze.lerp(tmp, k);
       }
       gaze.normalize().multiplyScalar(8).add(camera.position);
-      tmp.copy(gaze).addScaledVector(fr.right, look.x * 0.6).addScaledVector(fr.up, look.y * 0.4);
+      tmp.copy(gaze).addScaledVector(fr.right, look.x * 0.35).addScaledVector(fr.up, look.y * 0.25);
       camera.up.copy(fr.up);
       camera.lookAt(tmp);
       const lean2 = still ? 0 : clamp(bend(camT + 4) * 6, -0.05, 0.05) + clamp(-vel * 0.006, -0.025, 0.025);
       roll += (lean2 - roll) * (1 - Math.exp(-dt * 2.5));
       camera.rotateZ(roll);
-      const fov = (portrait ? 70 : 55) + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34);
+      const fov = (portrait ? 70 : 60) + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34);
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1011,6 +1043,15 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const pick = (x: number, y: number) => {
       const rect = canvas.getBoundingClientRect();
       ray.setFromCamera(new Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1), camera);
+      const near = pieces[clamp(Math.round(p), 0, n - 1)];
+      const nu = near.mesh.material.uniforms;
+      if (nu.uTurn.value > 0.5) {
+        const facing = side.crossVectors(nu.uTurnX.value, nu.uTurnY.value);
+        const along = tmp.copy(nu.uTurnO.value).sub(ray.ray.origin).dot(facing) / ray.ray.direction.dot(facing);
+        ray.ray.at(along, tmp).sub(nu.uTurnO.value);
+        const inside = Math.abs(tmp.dot(nu.uTurnX.value)) < near.place.iw / 2 && Math.abs(tmp.dot(nu.uTurnY.value)) < near.place.ih / 2;
+        if (along > 0 && inside) return near.index;
+      }
       const hit = ray
         .intersectObjects(all.filter((pc) => pc.on > 0.5 && focusOf(pc.index) > 0.3).map((pc) => pc.mesh), false)
         .find((i) => i.distance < 26);
