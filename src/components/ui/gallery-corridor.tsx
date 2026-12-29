@@ -373,13 +373,16 @@ vec2 lightning(vec2 g, vec2 q, float from) {
   }
   return min(lit, vec2(1.0));
 }
-// electric blue into violet into a warm spark, and round again
+// blue, violet, pink, orange, teal, and round again
 vec3 spectrum(float x) {
-  x = fract(x) * 3.0;
-  vec3 a = vec3(0.30, 0.55, 1.0);
-  vec3 b = vec3(0.66, 0.40, 1.0);
-  vec3 c = vec3(1.0, 0.62, 0.36);
-  return x < 1.0 ? mix(a, b, smoothstep(0.0, 1.0, x)) : x < 2.0 ? mix(b, c, smoothstep(1.0, 2.0, x)) : mix(c, a, smoothstep(2.0, 3.0, x));
+  x = fract(x) * 5.0;
+  vec3 a = vec3(0.22, 0.48, 1.0);
+  vec3 b = vec3(0.56, 0.32, 1.0);
+  vec3 c = vec3(1.0, 0.34, 0.66);
+  vec3 d = vec3(1.0, 0.58, 0.26);
+  vec3 e = vec3(0.16, 0.84, 0.72);
+  float k = smoothstep(0.0, 1.0, fract(x));
+  return x < 1.0 ? mix(a, b, k) : x < 2.0 ? mix(b, c, k) : x < 3.0 ? mix(c, d, k) : x < 4.0 ? mix(d, e, k) : mix(e, a, k);
 }
 ${HAZE}
 void main() {
@@ -429,15 +432,15 @@ void main() {
 
   // a gradient flows through the lines and travels with you: quiet at rest, vivid on the move
   float flow = max(uFlow, uWarp);
-  float drift = ahead * 0.045 - uCharge * 0.012 + 0.12 * sin(vST.x * 0.65);
+  float drift = ahead * 0.085 - uCharge * 0.012 + vST.x / ${PERIM.toFixed(2)};
   vec3 tone = spectrum(drift);
   float swell = 0.5 + 0.5 * sin(6.283 * (ahead * 0.07 - uCharge * 0.03));
-  ink = mix(ink, tone, mix(0.4, 0.92, flow));
+  ink = mix(ink, tone, mix(0.72, 0.95, flow));
   a = min(1.0, a * mix(0.85 + 0.35 * swell, 1.3 + 0.9 * swell, flow));
 
-  vec2 bolt = lightning(g, q, lineOf(uCamT)) * mix(0.6, 1.0, flow) * shown;
+  vec2 bolt = lightning(g, q, lineOf(uCamT)) * mix(0.5, 1.0, flow) * shown;
   vec3 col = mix(surf, ink, line * a);
-  col += tone * bolt.y * 0.4 + mix(tone, vec3(1.0), 0.65) * bolt.x * 0.8;
+  col += tone * bolt.y * 0.1 + mix(tone, vec3(1.0), 0.2) * bolt.x * 0.32;
   col = mix(uBg, col, haze(ahead, uWarp));
   col = mix(col, uBg, uDim);
   gl_FragColor = vec4(col, 1.0);
@@ -683,6 +686,7 @@ function Detail({ item, size, count }: { item: CorridorItem; size: { w: number; 
 function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
@@ -1151,6 +1155,39 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         else m.pause();
       });
       draw(null);
+      placeCaption();
+    };
+
+    // The title hangs beside its film, on the side the photos leave free, and comes and goes with it.
+    // Where the screen is too narrow for that it sits underneath.
+    const placeCaption = () => {
+      const el = captionRef.current;
+      if (!el) return;
+      const pc = pieces[activeIdx];
+      const seen = clamp((focusOf(activeIdx) - 0.4) / 0.6, 0, 1) * clamp(pc.on * 2, 0, 1);
+      el.style.opacity = String(seen);
+      if (!seen) return;
+      const corner = (u: number, v: number) => {
+        const q = tmp.copy(onWall(...wallST(pc.place, u, v)).p).project(camera);
+        return [((q.x + 1) / 2) * w, ((1 - q.y) / 2) * h];
+      };
+      const all4 = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
+      const xs = all4.map((c) => c[0]);
+      const left = Math.min(...xs);
+      const right = Math.max(...xs);
+      const gap = clamp(w * 0.022, 14, 32);
+      const onRight = pc.place.surface === "right";
+      const room = onRight ? w - right - gap * 2 : left - gap - 72;
+      const s = el.style;
+      if (room >= 130) {
+        s.maxWidth = `${Math.min(room, 420)}px`;
+        s.textAlign = onRight ? "left" : "right";
+        s.transform = `translate(${onRight ? right + gap : left - gap}px, ${h / 2}px) translate(${onRight ? 0 : -100}%, -50%)`;
+      } else {
+        s.maxWidth = `${w - 40}px`;
+        s.textAlign = "center";
+        s.transform = `translate(${clamp((left + right) / 2, 100, w - 100)}px, ${Math.min(Math.max(...all4.map((c) => c[1])) + 14, h - 90)}px) translateX(-50%)`;
+      }
     };
 
     const run = () => {
@@ -1356,7 +1393,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         aria-roledescription="carousel"
         aria-label={`A corridor of ${n} pieces. Scroll, drag or use the arrow keys to walk, Enter to open the one in front of you.`}
         className={cn(
-          "@container relative isolate overflow-hidden text-foreground outline-none select-none touch-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group/corridor @container relative isolate overflow-hidden text-foreground outline-none select-none touch-none focus-visible:ring-2 focus-visible:ring-ring",
           hovering && "cursor-pointer",
           className,
         )}
@@ -1364,30 +1401,20 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       >
         <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 block size-full" />
 
-        <div aria-live="polite" className={cn("pointer-events-none absolute inset-x-0 bottom-0 p-4 transition-opacity duration-300 @lg:p-8 @4xl:p-10", (leaving || opened !== null) && "opacity-0")}>
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={shown}
-              initial={{ opacity: 0, y: 18, filter: "blur(6px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
-              transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
-            >
-              <p className="text-xs font-light tabular-nums @lg:text-sm">
-                {pad(shown + 1)} <span className="opacity-50">/ {pad(n)}</span>
-              </p>
-              <h2 className="mt-1 max-w-[16ch] text-[clamp(1.6rem,4.4cqi,3.5rem)] leading-[1.05] font-light text-balance">
-                {item.title}
-              </h2>
-              {item.meta && <p className="mt-1 text-xs font-light opacity-60 @lg:mt-2 @lg:text-sm">{item.meta}</p>}
-            </motion.div>
-          </AnimatePresence>
+        <div aria-live="polite" className={cn("pointer-events-none absolute inset-0 transition-opacity duration-300 group-has-[ol_button:hover]/corridor:opacity-0", (leaving || opened !== null) && "opacity-0")}>
+          <div ref={captionRef} className="absolute top-0 left-0 w-max opacity-0 [text-shadow:0_0_12px_#000,0_0_4px_#000]">
+            <p className="text-xs font-light tabular-nums @lg:text-sm">
+              {pad(shown + 1)} <span className="opacity-60">/ {pad(n)}</span>
+            </p>
+            <h2 className="mt-1 text-[clamp(1.5rem,3.2cqi,2.75rem)] leading-[1.08] font-light text-balance">{item.title}</h2>
+            {item.meta && <p className="mt-1 text-xs font-light opacity-70 @lg:mt-2 @lg:text-sm">{item.meta}</p>}
+          </div>
         </div>
 
         <ol
           aria-label="Pieces"
           className={cn(
-            "absolute top-1/2 right-3 flex -translate-y-1/2 flex-col items-end gap-0.5 transition-opacity duration-300 @lg:right-6",
+            "absolute top-1/2 left-0 z-10 flex -translate-y-1/2 flex-col transition-opacity duration-300",
             opened !== null && "pointer-events-none opacity-0",
             leaving && "pointer-events-none opacity-0",
           )}
@@ -1399,22 +1426,25 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
                 aria-label={it.title}
                 aria-current={i === active ? "true" : undefined}
                 onClick={() => api.current?.go(i)}
-                className="group flex h-4 items-center gap-2 text-xs font-light outline-none"
+                className="group relative flex h-5 w-14 cursor-pointer items-center pl-3 text-left outline-none @lg:pl-6"
               >
                 <span
                   className={cn(
-                    "hidden transition-opacity duration-300 @2xl:inline",
-                    i === active ? "opacity-100" : "opacity-0 group-hover:opacity-60 group-focus-visible:opacity-60",
-                  )}
-                >
-                  {it.title}
-                </span>
-                <span
-                  className={cn(
                     "h-px bg-current transition-[width,opacity] duration-300 motion-reduce:transition-opacity",
-                    i === active ? "w-6 opacity-100 @lg:w-8" : "w-3 opacity-40 group-hover:opacity-80",
+                    i === active ? "w-6 opacity-100 @lg:w-8" : "w-3 opacity-40 group-hover:w-5 group-hover:opacity-100 group-focus-visible:w-5 group-focus-visible:opacity-100",
                   )}
                 />
+                <span className="pointer-events-none absolute top-1/2 left-full flex origin-left -translate-y-1/2 scale-95 flex-col gap-2 opacity-0 transition-[opacity,scale] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100">
+                  {it.poster && (
+                    <img
+                      src={it.poster}
+                      alt=""
+                      className="w-auto max-w-none rounded-md shadow-[0_8px_40px_rgb(0_0_0/0.8)]"
+                      style={{ height: (it.ratio ?? 16 / 9) < 1 ? 168 : 112, aspectRatio: it.ratio ?? 16 / 9 }}
+                    />
+                  )}
+                  <span className="text-sm font-light whitespace-nowrap [text-shadow:0_0_10px_#000,0_0_4px_#000]">{it.title}</span>
+                </span>
               </button>
             </li>
           ))}

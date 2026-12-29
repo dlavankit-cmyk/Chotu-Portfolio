@@ -28,7 +28,7 @@ export const projects: CorridorItem[] = [
   film("varun-r1", "Varun R1", { spots: ALL }),
   film("amin-x-nykaa", "Amin x Nykaa", { spots: ALL }),
   film("hackathon-reel", "Hackathon reel", { ratio: 4 / 3, spots: ALL }),
-  film("fitness-influencer", "Fitness influencer", { spots: ["ceiling", "floor"] }),
+  film("fitness-influencer", "Fitness influencer"),
   film("karan-johar-qa", "Karan Johar Q&A"),
   // its stills come from widescreen shots, cut free of the black bars
   film("nba-x-budx-bts", "NBA x BUDX", { meta: "Behind the scenes", ratio: 4 / 3, stillRatio: 1.8 }),
