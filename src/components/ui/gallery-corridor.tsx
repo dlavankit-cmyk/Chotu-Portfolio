@@ -20,15 +20,14 @@ import {
   Vector4,
   WebGLRenderer,
   WebGLRenderTarget,
-  LinearFilter,
   Texture,
-  VideoTexture,
 } from "three";
 import { cn } from "@/lib/utils";
+import { createMedia } from "./corridor-media";
 import { buildOutside } from "./corridor-outside";
 
-/** Leave `video` out to show a placeholder screen; set it to a file URL to play it. */
-export type CorridorItem = { title: string; meta: string; color: string; video?: string };
+/** `ratio` is width over height. Without `video` or `poster` the screen shows placeholder art. */
+export type CorridorItem = { title: string; meta: string; color: string; ratio?: number; video?: string; poster?: string };
 
 export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   items: CorridorItem[];
@@ -121,12 +120,12 @@ function onWall(s: number, t: number) {
   };
 }
 
-function placeFor(i: number, echo: boolean): Place {
+function placeFor(i: number, echo: boolean, ratio = 16 / 9): Place {
   const main = SURFACES[i % SURFACES.length];
   const surface = echo ? ECHO[main][i % 2] : main;
   const wall = surface === "left" || surface === "right";
-  // 5 by 3 cells is close to 16:9
-  const w = echo ? 2 : 5;
+  // three cells tall, as many wide as the film needs: 3 for square, 4 for 4:3, 5 for 16:9
+  const w = echo ? 2 : Math.round(3 * ratio);
   const h = echo ? 2 : 3;
   const at = echo ? (wall ? 1 + (i % 2) : 1 + 3 * ((i >> 1) % 2)) : wall ? 1 : 2;
   // even widths sit half a cell over so their edges land on grid lines
@@ -523,21 +522,11 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const outside = buildOutside();
     scene.add(...outside.objects);
 
-    const videos = items.map((it) => {
-      if (!it.video) return null;
-      const el = document.createElement("video");
-      el.crossOrigin = "anonymous";
-      el.muted = el.loop = el.playsInline = true;
-      el.preload = "metadata";
-      el.src = it.video;
-      const texture = new VideoTexture(el);
-      texture.minFilter = LinearFilter;
-      return { el, texture };
-    });
+    const media = items.map((it) => createMedia(it.poster, it.video));
     const blank = new Texture();
 
     const makePiece = (index: number, echo: boolean): Piece => {
-      const place = placeFor(index, echo);
+      const place = placeFor(index, echo, items[index].ratio);
       const color = new Color().setStyle(items[index].color, RAW);
       const mesh = new Mesh(
         buildPanel(place),
@@ -558,7 +547,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             uBg: { value: new Color() },
             uOff: { value: new Color() },
             uTint: { value: color },
-            uVid: { value: videos[index]?.texture ?? blank },
+            uVid: { value: blank },
             uHasVid: { value: 0 },
             uVidAspect: { value: 16 / 9 },
             uFlatO: { value: new Vector3() },
@@ -691,6 +680,9 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       if (i !== null) go(i);
       setOpened(i);
       setHover(-1);
+      // an opened film is heard from the top; this runs inside the click, so the browser allows it
+      media.forEach((m, k) => m.sound(k === i));
+      if (i !== null) media[i].play();
       cut(() => {
         if (i !== null && openIdx !== null && i !== shown) openT = 0;
         if (i !== null) shown = i;
@@ -832,9 +824,12 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         u.uHover.value = pc.hover;
         u.uTime.value = pc.echo ? artTime * 0.8 + pc.index * 3.1 + 40 : artTime + pc.index * 7.3;
         u.uDim.value = Math.max(isOpen ? 0 : ob * (dimK + 0.08), dusk);
-        const video = videos[pc.index];
-        u.uHasVid.value = video && video.el.readyState >= 2 ? 1 : 0;
-        if (video && video.el.videoWidth) u.uVidAspect.value = video.el.videoWidth / video.el.videoHeight;
+        const frame = media[pc.index].current();
+        u.uHasVid.value = frame ? 1 : 0;
+        if (frame) {
+          u.uVid.value = frame.texture;
+          u.uVidAspect.value = frame.aspect;
+        }
         pc.mesh.renderOrder = isOpen ? 2 : 0;
         pc.mesh.material.depthTest = !isOpen;
         if (!pc.echo && k < LIGHTS) {
@@ -856,12 +851,10 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       outside.uniforms.uCamT.value = camT;
       outside.uniforms.uStretch.value = 1 + warp * warp * 7;
       outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * (1 - dusk);
-      // only the screens near the camera play
-      videos.forEach((v, i) => {
-        if (!v) return;
-        if (Math.abs(i - p) < 2.5 && !still) {
-          if (v.el.paused) void v.el.play().catch(() => {});
-        } else if (!v.el.paused) v.el.pause();
+      // only the screens near the camera play, or just the one that is open
+      media.forEach((m, i) => {
+        if (openIdx !== null ? i === openIdx : Math.abs(i - p) < 1 && !still && exitT < 0) m.play();
+        else m.pause();
       });
       draw(null);
     };
@@ -1034,12 +1027,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       canvas.removeEventListener("click", onClick);
       clearTimeout(wheelTimer);
       clearTimeout(pastTimer);
-      for (const v of videos) {
-        if (!v) continue;
-        v.el.pause();
-        v.el.removeAttribute("src");
-        v.texture.dispose();
-      }
+      for (const m of media) m.dispose();
       blank.dispose();
       for (const o of outside.objects) {
         o.geometry.dispose();
