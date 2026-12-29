@@ -70,16 +70,16 @@ type Piece = {
   hover: number;
 };
 
-const CELL = 0.6;
-const COLS = 8;
-const ROWS = 7;
+const CELL = 3 / 7;
+const COLS = 11;
+const ROWS = 9;
 const TW = COLS * CELL;
 const TH = ROWS * CELL;
 const PERIM = 2 * (TW + TH);
 const EDGE: Record<Surface, number> = { floor: 0, right: TW, ceil: TW + TH, left: 2 * TW + TH };
 /** Grid line the first film is centred on, and how many cells later the next one comes. */
-const START = 15;
-const SPACING = 21;
+const START = 21;
+const SPACING = 29;
 /** How quickly the walk answers. It eases in as well as out; lower is slower and softer. */
 const PACE = 2.2;
 const EYE = 0.12;
@@ -94,7 +94,7 @@ const STEP = 0.4;
 /** How squarely you face a screen when you stop at it: 1 is head-on, 0 is edge-on. */
 const SQUARE = 0.7;
 /** What is left of a screen while another one has the floor, and of the stills around the one that does. */
-const REST = 0.85;
+const REST = 0.26;
 const STILLS = 0.95;
 // which wall each screen hangs on, and how many cells it sits off the even rhythm
 const SIDES: Surface[] = ["right", "left", "left", "right", "left", "right", "right", "left", "right", "left"];
@@ -161,7 +161,7 @@ function layOut(ratios: number[]) {
   const lineAt = (g: number) =>
     bays.reduce((t, b) => t + clamp((g - b.g0) / b.cells, 0, 1) * b.extra * CELL, g * CELL);
   ratios.forEach((ratio, i) => {
-    const rows = ratio < 1.6 ? 5 : 4;
+    const rows = ratio < 1.6 ? 7 : 6;
     const cells = Math.max(1, Math.round(rows * ratio));
     const g0 = START + i * SPACING + SHIFT[i % SHIFT.length] - Math.floor(cells / 2);
     const length = rows * ratio * CELL;
@@ -184,19 +184,19 @@ function layOut(ratios: number[]) {
 
   const film = (i: number) => {
     const b = bays[i];
-    return onSide(i, b.rows === 5 ? 1 : 2, b.rows, b.g0, b.cells);
+    return onSide(i, b.rows === 7 ? 1 : 2, b.rows, b.g0, b.cells);
   };
   /** Frames from the same film, hung close round it: on the ceiling, on the floor, and further along its wall. */
   const still = (i: number, spot: Spot, ratio: number) => {
     const b = bays[i];
     // always fewer cells than the film itself, whichever shape it has
     const [across, along] = ratio < 1 ? [2, 4] : ratio < 1.5 ? [4, 3] : [4, 2];
-    if (spot === "side") return onSide(i, b.rows === 5 && along === 4 ? 1 + (i % 2) : 2, along, b.g0 + b.cells + 1, across);
+    if (spot === "side") return onSide(i, along === 4 ? 2 + (i % 2) : 3, along, b.g0 + b.cells + 1, across);
     // wide films fill more of the view, so theirs tuck in against the wall
-    const inset = b.cells > 5 ? 0 : 1;
+    const inset = b.cells > 5 ? 1 : 2;
     // cells count away from the right wall on the ceiling and towards it on the floor
     const at = (spot === "ceiling") === (sideOf(i) === "right") ? inset : COLS - across - inset;
-    const g = b.g0 + Math.max(0, Math.round((b.cells - along) / 2)) + (b.cells > 5 ? 4 : 2);
+    const g = b.g0 + Math.max(0, Math.round((b.cells - along) / 2)) + (b.cells > 5 ? 6 : 3);
     return place(spot === "ceiling" ? "ceil" : "floor", at, across, g, along);
   };
   return { bays, film, still };
@@ -357,7 +357,7 @@ vec2 lightning(vec2 g, vec2 q, float from) {
     float b = float(i);
     float run = uCharge * (0.8 + 0.4 * hash(b + 0.5)) / 46.0 + b / 6.0;
     float seed = floor(run) * 7.0 + b * 31.0;
-    float home = 2.0 + floor(hash(seed) * 23.0);
+    float home = 2.0 + floor(hash(seed) * 33.0);
     // lined up with the camera, so the bolts come along as you walk
     float behind = from - 3.0 + fract(run) * 46.0 - g.y;
     float tail = step(0.0, behind) * exp(-behind * 0.2);
@@ -373,17 +373,29 @@ vec2 lightning(vec2 g, vec2 q, float from) {
   }
   return min(lit, vec2(1.0));
 }
-// blue, violet, pink, orange, teal, and round again
-vec3 spectrum(float x) {
-  x = fract(x) * 5.0;
-  vec3 a = vec3(0.22, 0.48, 1.0);
-  vec3 b = vec3(0.56, 0.32, 1.0);
-  vec3 c = vec3(1.0, 0.34, 0.66);
-  vec3 d = vec3(1.0, 0.58, 0.26);
-  vec3 e = vec3(0.16, 0.84, 0.72);
-  float k = smoothstep(0.0, 1.0, fract(x));
-  return x < 1.0 ? mix(a, b, k) : x < 2.0 ? mix(b, c, k) : x < 3.0 ? mix(c, d, k) : x < 4.0 ? mix(d, e, k) : mix(e, a, k);
+// Two bands of light on cobalt: each goes from ice through amber and pink into the blue, and the
+// second one burns out to orange and red at its edge.
+vec3 bands(float x) {
+  x = fract(x);
+  vec3 deep = vec3(0.01, 0.02, 0.07);
+  vec3 cobalt = vec3(0.02, 0.22, 0.80);
+  vec3 ice = vec3(0.72, 0.82, 0.87);
+  vec3 amber = vec3(0.90, 0.68, 0.38);
+  vec3 pink = vec3(0.80, 0.46, 0.68);
+  vec3 orange = vec3(1.0, 0.50, 0.08);
+  vec3 c = mix(deep, cobalt, smoothstep(0.0, 0.07, x));
+  c = mix(c, ice, smoothstep(0.06, 0.13, x));
+  c = mix(c, amber, smoothstep(0.17, 0.23, x));
+  c = mix(c, pink, smoothstep(0.23, 0.29, x));
+  c = mix(c, cobalt, smoothstep(0.29, 0.38, x));
+  c = mix(c, pink, smoothstep(0.58, 0.66, x));
+  c = mix(c, amber, smoothstep(0.66, 0.71, x));
+  c = mix(c, ice, smoothstep(0.71, 0.77, x));
+  c = mix(c, orange, smoothstep(0.84, 0.90, x));
+  c = mix(c, vec3(0.45, 0.04, 0.0), smoothstep(0.90, 0.95, x));
+  return mix(c, deep, smoothstep(0.95, 1.0, x));
 }
+float grain(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 ${HAZE}
 void main() {
   vec2 oc = (uOpenRect.xy + uOpenRect.zw) * 0.5;
@@ -430,18 +442,24 @@ void main() {
   ink = mix(ink, uLine, front * (1.0 - uDark) * 0.5);
   a = max(a, front);
 
-  // a gradient flows through the lines and travels with you: quiet at rest, vivid on the move
+  // At rest the grid is white and the colour waits at the far end. Walking brings it down the
+  // corridor to you and past you; stopping lets it draw back.
   float flow = max(uFlow, uWarp);
-  float drift = ahead * 0.085 - uCharge * 0.012 + vST.x / ${PERIM.toFixed(2)};
-  vec3 tone = spectrum(drift);
-  float swell = 0.5 + 0.5 * sin(6.283 * (ahead * 0.07 - uCharge * 0.03));
-  ink = mix(ink, tone, mix(0.72, 0.95, flow));
-  a = min(1.0, a * mix(0.85 + 0.35 * swell, 1.3 + 0.9 * swell, flow));
+  float edge = mix(10.5, -9.0, flow);
+  float lit = smoothstep(edge - 4.0, edge + 4.0, ahead) * shown;
+  float speck = grain(floor(gl_FragCoord.xy / max(1.0, uPx * 0.75)) + floor(uTime * 12.0) * 17.0) - 0.5;
+  vec3 tone = bands(ahead * 0.075 - uCharge * 0.012 + vST.x / ${PERIM.toFixed(2)});
+  tone = max(tone * (1.0 + speck * 0.9) + speck * 0.05, 0.0);
+  ink = mix(ink, max(tone * 1.25, vec3(0.03, 0.13, 0.42)), lit);
+  a = min(1.0, a * mix(1.0, 2.1, lit));
 
-  vec2 bolt = lightning(g, q, lineOf(uCamT)) * mix(0.5, 1.0, flow) * shown;
   vec3 col = mix(surf, ink, line * a);
+  // the light also washes over the walls between the lines, soft and grainy
+  col += tone * lit * mix(0.26, 0.20, flow);
+  vec2 bolt = lightning(g, q, lineOf(uCamT)) * flow * shown;
   col += tone * bolt.y * 0.1 + mix(tone, vec3(1.0), 0.2) * bolt.x * 0.32;
-  col = mix(uBg, col, haze(ahead, uWarp));
+  // the coloured light carries a little further into the dark than the white grid does
+  col = mix(uBg, col, mix(haze(ahead, uWarp), haze(ahead * mix(0.62, 0.78, flow), uWarp), lit));
   col = mix(col, uBg, uDim);
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -1164,7 +1182,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const el = captionRef.current;
       if (!el) return;
       const pc = pieces[activeIdx];
-      const seen = clamp((focusOf(activeIdx) - 0.4) / 0.6, 0, 1) * clamp(pc.on * 2, 0, 1);
+      const seen = clamp((focusOf(activeIdx) - 0.75) / 0.25, 0, 1) * clamp(pc.on * 2, 0, 1);
       el.style.opacity = String(seen);
       if (!seen) return;
       const corner = (u: number, v: number) => {
@@ -1179,7 +1197,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const onRight = pc.place.surface === "right";
       const room = onRight ? w - right - gap * 2 : left - gap - 72;
       const s = el.style;
-      if (room >= 130) {
+      if (room >= 92) {
         s.maxWidth = `${Math.min(room, 420)}px`;
         s.textAlign = onRight ? "left" : "right";
         s.transform = `translate(${onRight ? right + gap : left - gap}px, ${h / 2}px) translate(${onRight ? 0 : -100}%, -50%)`;

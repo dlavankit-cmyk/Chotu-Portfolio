@@ -22,8 +22,8 @@ export function doorSteps() {
   return { vw, vh, small: centred(1), held: centred(1.18) };
 }
 
-// the corridor's cross-section is 8 cells by 7, so the door takes the same shape
-const RATIO = 8 / 7;
+// the corridor's cross-section is 11 cells by 9, so the door takes the same shape
+const RATIO = 11 / 9;
 
 /**
  * The pressed button becomes a window onto the
