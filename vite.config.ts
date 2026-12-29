@@ -7,6 +7,7 @@ export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
   // one script file, so the preview can be published as a single page
-  build: { rolldownOptions: { output: { codeSplitting: false } }, chunkSizeWarningLimit: 1200 },
+  // and the font inside the styles, for the same reason
+  build: { assetsInlineLimit: 65536, rolldownOptions: { output: { codeSplitting: false } }, chunkSizeWarningLimit: 1200 },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
 });
