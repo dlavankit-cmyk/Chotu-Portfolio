@@ -32,17 +32,20 @@ import { buildOutside } from "./corridor-outside";
  */
 export type CorridorItem = {
   title: string;
-  meta: string;
+  meta?: string;
   color: string;
   description?: string;
   ratio?: number;
   video?: string;
   hd?: string;
   poster?: string;
-  stills?: string[];
+  stills?: { src: string; spot: Spot }[];
   /** Width over height of the stills, where it differs from the film. */
   stillRatio?: number;
 };
+
+/** Where a still hangs: over the film, under it, or beside it on the same wall. */
+export type Spot = "ceiling" | "floor" | "side";
 
 export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   items: CorridorItem[];
@@ -91,7 +94,7 @@ const STEP = 0.4;
 /** How squarely you face a screen when you stop at it: 1 is head-on, 0 is edge-on. */
 const SQUARE = 0.7;
 /** What is left of a screen while another one has the floor, and of the stills around the one that does. */
-const REST = 0.55;
+const REST = 0.85;
 const STILLS = 0.95;
 // which wall each screen hangs on, and how many cells it sits off the even rhythm
 const SIDES: Surface[] = ["right", "left", "left", "right", "left", "right", "right", "left", "right", "left"];
@@ -184,19 +187,17 @@ function layOut(ratios: number[]) {
     return onSide(i, b.rows === 5 ? 1 : 2, b.rows, b.g0, b.cells);
   };
   /** Frames from the same film, hung close round it: on the ceiling, on the floor, and further along its wall. */
-  const still = (i: number, k: number, ratio: number) => {
+  const still = (i: number, spot: Spot, ratio: number) => {
     const b = bays[i];
-    if (k === 2) {
-      const [wide, tall] = ratio < 1 ? [2, 4] : ratio < 1.9 ? [4, 3] : [4, 2];
-      return onSide(i, i % 2 ? 1 : 2, tall, b.g0 + b.cells + 1, wide);
-    }
-    const [across, along] = ratio < 1 ? [3, 5] : ratio < 1.5 ? [4, 3] : ratio < 1.9 ? [5, 3] : [4, 2];
+    // always fewer cells than the film itself, whichever shape it has
+    const [across, along] = ratio < 1 ? [2, 4] : ratio < 1.5 ? [4, 3] : [4, 2];
+    if (spot === "side") return onSide(i, b.rows === 5 && along === 4 ? 1 + (i % 2) : 2, along, b.g0 + b.cells + 1, across);
     // wide films fill more of the view, so theirs tuck in against the wall
     const inset = b.cells > 5 ? 0 : 1;
     // cells count away from the right wall on the ceiling and towards it on the floor
-    const at = (k === 0) === (sideOf(i) === "right") ? inset : COLS - across - inset;
+    const at = (spot === "ceiling") === (sideOf(i) === "right") ? inset : COLS - across - inset;
     const g = b.g0 + Math.max(0, Math.round((b.cells - along) / 2)) + (b.cells > 5 ? 4 : 2);
-    return place(k === 0 ? "ceil" : "floor", at, across, g, along);
+    return place(spot === "ceiling" ? "ceil" : "floor", at, across, g, along);
   };
   return { bays, film, still };
 }
@@ -267,19 +268,31 @@ function buildTunnel(length: number) {
 }
 
 function buildPanel(pl: Place) {
+  const along: number[] = [];
   const g = grid(24, 18, (c, r) => {
     const u = c / 24;
     const v = r / 18;
-    const { p, n } = onWall(...wallST(pl, u, v));
+    const [s, t] = wallST(pl, u, v);
+    along.push(t);
+    const { p, n } = onWall(s, t);
     return { p, n, uv: [u, v] };
   });
   const geo = new BufferGeometry();
+  geo.setAttribute("aT", new Float32BufferAttribute(along, 1));
   geo.setAttribute("position", new Float32BufferAttribute(g.pos, 3));
   geo.setAttribute("aNormal", new Float32BufferAttribute(g.nrm, 3));
   geo.setAttribute("uv", new Float32BufferAttribute(g.uv, 2));
   geo.setIndex(g.idx);
   return geo;
 }
+
+// darkness by distance along the corridor. Walls and screens share it, so everything sinks into the
+// far end together, and it is complete before the bend can cut an edge into the dark
+const HAZE = /* glsl */ `
+float haze(float ahead, float warp) {
+  float d = max(ahead, 0.0) / (13.0 + 9.0 * warp);
+  return exp(-d * d);
+}`;
 
 const TUNNEL_VERTEX = /* glsl */ `
 uniform vec4 uOpenRect;
@@ -311,6 +324,8 @@ uniform vec4 uOpenRect;
 uniform float uOpenK;
 uniform float uPx;
 uniform float uWarp;
+uniform float uFlow;
+uniform float uCharge;
 uniform vec3 uBays[${LIGHTS}]; // start, length, cells gained
 uniform float uTime;
 uniform vec3 uOpenCol;
@@ -320,17 +335,58 @@ varying vec2 vST;
 varying vec3 vW;
 varying float vDepth;
 float hash(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
-// a soft bead of light on its way along a line, at its own pace
-float bead(float along, float id, float speed) {
-  float x = fract(along - uTime * speed * (0.6 + 0.8 * hash(id)) + hash(id + 7.0)) - 0.5;
-  return exp(-x * x * 260.0) * step(0.45, hash(id + 3.0));
+float wander(float x) {
+  float i = floor(x);
+  float f = fract(x);
+  return mix(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f));
 }
+// where a distance along the corridor falls on the grid
+float lineOf(float t) {
+  float g = t / ${CELL.toFixed(2)};
+  for (int i = 0; i < ${LIGHTS}; i++) g -= clamp((t - uBays[i].x) / uBays[i].y, 0.0, 1.0) * uBays[i].z;
+  return g;
+}
+// Lightning that keeps to the grid: each bolt runs down the corridor along one line, jumping sideways
+// at the crossings. Returns its white-hot core and the glow around it.
+vec2 lightning(vec2 g, vec2 q, float from) {
+  vec2 lit = vec2(0.0);
+  float row = floor(g.y);
+  float ring = floor(g.y + 0.5);
+  float col = floor(g.x + 0.5);
+  for (int i = 0; i < 6; i++) {
+    float b = float(i);
+    float run = uCharge * (0.8 + 0.4 * hash(b + 0.5)) / 46.0 + b / 6.0;
+    float seed = floor(run) * 7.0 + b * 31.0;
+    float home = 2.0 + floor(hash(seed) * 23.0);
+    // lined up with the camera, so the bolts come along as you walk
+    float behind = from - 3.0 + fract(run) * 46.0 - g.y;
+    float tail = step(0.0, behind) * exp(-behind * 0.2);
+    if (tail < 0.01) continue;
+    float here = home + floor(5.0 * wander(row * 0.55 + seed));
+    float a = home + floor(5.0 * wander((ring - 1.0) * 0.55 + seed));
+    float z = home + floor(5.0 * wander(ring * 0.55 + seed));
+    float onRing = step(min(a, z), g.x) * step(g.x, max(a, z)) * step(0.5, abs(a - z));
+    float onLine = 1.0 - step(0.5, abs(col - here));
+    float flicker = 0.65 + 0.35 * hash(floor(uTime * 18.0) + b * 5.0 + row);
+    float near = min(mix(9.0, q.x, onLine), mix(9.0, q.y, onRing));
+    lit += vec2(smoothstep(0.045, 0.0, near), exp(-near * 9.0)) * tail * flicker;
+  }
+  return min(lit, vec2(1.0));
+}
+// electric blue into violet into a warm spark, and round again
+vec3 spectrum(float x) {
+  x = fract(x) * 3.0;
+  vec3 a = vec3(0.30, 0.55, 1.0);
+  vec3 b = vec3(0.66, 0.40, 1.0);
+  vec3 c = vec3(1.0, 0.62, 0.36);
+  return x < 1.0 ? mix(a, b, smoothstep(0.0, 1.0, x)) : x < 2.0 ? mix(b, c, smoothstep(1.0, 2.0, x)) : mix(c, a, smoothstep(2.0, 3.0, x));
+}
+${HAZE}
 void main() {
   vec2 oc = (uOpenRect.xy + uOpenRect.zw) * 0.5;
   vec2 d = vST - oc;
   vec2 st = oc + d * (1.0 - 0.5 * uOpenK * exp(-dot(d, d) / 5.0));
-  vec2 g = st / ${CELL.toFixed(2)};
-  for (int i = 0; i < ${LIGHTS}; i++) g.y -= clamp((st.y - uBays[i].x) / uBays[i].y, 0.0, 1.0) * uBays[i].z;
+  vec2 g = vec2(st.x / ${CELL.toFixed(2)}, lineOf(st.y));
   vec2 gx = dFdx(g);
   vec2 gy = dFdy(g);
   // cells crossed per screen pixel, measured the same at every angle
@@ -371,27 +427,28 @@ void main() {
   ink = mix(ink, uLine, front * (1.0 - uDark) * 0.5);
   a = max(a, front);
 
-  // on the way out the lines take on a gradient that streams past: warm to cool
-  float wave = 0.5 - 0.5 * cos(6.283 * fract(vST.y * 0.03 - uTime * 0.6));
-  ink = mix(ink, mix(vec3(1.0, 0.7, 0.42), vec3(0.42, 0.56, 1.0), wave), uWarp);
-  a = mix(a, 1.0, uWarp);
+  // a gradient flows through the lines and travels with you: quiet at rest, vivid on the move
+  float flow = max(uFlow, uWarp);
+  float drift = ahead * 0.045 - uCharge * 0.012 + 0.12 * sin(vST.x * 0.65);
+  vec3 tone = spectrum(drift);
+  float swell = 0.5 + 0.5 * sin(6.283 * (ahead * 0.07 - uCharge * 0.03));
+  ink = mix(ink, tone, mix(0.4, 0.92, flow));
+  a = min(1.0, a * mix(0.85 + 0.35 * swell, 1.3 + 0.9 * swell, flow));
 
-  // otherwise they only breathe, and now and then light slips along one
-  vec2 id = floor(g + 0.5);
-  float slow = 0.92 + 0.08 * sin(uTime * 0.5 + vST.y * 0.35 + vST.x * 0.6);
-  float beads = max(l.x * bead(vST.y / 26.0, id.x, 0.05), l.y * bead(vST.x / ${PERIM.toFixed(2)}, id.y + 50.0, 0.035));
-  a = min(1.0, a * slow + beads * 0.4);
-
+  vec2 bolt = lightning(g, q, lineOf(uCamT)) * mix(0.6, 1.0, flow) * shown;
   vec3 col = mix(surf, ink, line * a);
-  // haze by distance along the corridor: the walls are gone before the bend can cut an edge into the dark
-  float haze = max(ahead, 0.0) / (13.0 + 9.0 * uWarp);
-  col = mix(uBg, col, exp(-haze * haze));
+  col += tone * bolt.y * 0.4 + mix(tone, vec3(1.0), 0.65) * bolt.x * 0.8;
+  col = mix(uBg, col, haze(ahead, uWarp));
   col = mix(col, uBg, uDim);
   gl_FragColor = vec4(col, 1.0);
 }`;
 
 const PANEL_VERTEX = /* glsl */ `
 attribute vec3 aNormal;
+attribute float aT;
+uniform float uCamT;
+uniform float uWarp;
+varying float vHaze;
 uniform vec3 uFlatO;
 uniform vec3 uFlatX;
 uniform vec3 uFlatY;
@@ -401,8 +458,10 @@ uniform float uHover;
 varying vec2 vUv;
 varying float vDepth;
 varying float vK;
+${HAZE}
 void main() {
   vUv = uv;
+  vHaze = haze(aT - uCamT, uWarp);
   vec3 p = position + aNormal * (0.014 + uHover * 0.05);
   // peel: one edge lets go first and the rest follows
   float k = clamp(uK * 1.45 - uv.x * 0.45, 0.0, 1.0);
@@ -431,7 +490,7 @@ uniform sampler2D uVid;
 uniform float uHasVid;
 uniform float uVidAspect;
 varying vec2 vUv;
-varying float vDepth;
+varying float vHaze;
 varying float vK;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -513,9 +572,8 @@ void main() {
   c += uHover * 0.06;
   c = mix(uOff, c, uOn);
   // screens are solid, so the grid never shows through: away from you they only get darker
-  float haze = exp(-vDepth * vDepth / 400.0);
-  float light = uFocus * mix(haze, 1.0, smoothstep(0.6, 0.95, uFocus)) * (1.0 - uDim);
-  float solid = smoothstep(0.0, 0.05, uOn) * uShow * (1.0 - smoothstep(18.0, 30.0, vDepth));
+  float light = uFocus * vHaze * (1.0 - uDim);
+  float solid = smoothstep(0.0, 0.05, uOn) * uShow * smoothstep(0.01, 0.12, vHaze);
   gl_FragColor = vec4(c * mix(light, 1.0, vK), mix(solid, 1.0, vK));
 }`;
 
@@ -615,7 +673,7 @@ function Detail({ item, size, count }: { item: CorridorItem; size: { w: number; 
       >
         <p className="text-sm font-light tabular-nums opacity-60">{count}</p>
         <h2 className="text-3xl leading-tight font-light text-balance @4xl:text-5xl">{item.title}</h2>
-        <p className="text-sm font-light opacity-60">{item.meta}</p>
+        {item.meta && <p className="text-sm font-light opacity-60">{item.meta}</p>}
         {item.description && <p className="max-w-[46ch] text-base font-light leading-relaxed opacity-80 select-text">{item.description}</p>}
       </motion.div>
     </>
@@ -672,6 +730,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
           uOpenK: { value: 0 },
           uPx: { value: 1 },
           uWarp: { value: 0 },
+          uFlow: { value: 0 },
+          uCharge: { value: 0 },
           uBays: {
             value: Array.from({ length: LIGHTS }, (_, i) => {
               const b = plan.bays[i];
@@ -692,12 +752,12 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     scene.add(...outside.objects);
 
     const media = items.map((it) => createMedia(it.poster, it.video));
-    const frames = items.map((it) => (it.stills ?? []).slice(0, 3).map((src) => createMedia(src)));
+    const frames = items.map((it) => (it.stills ?? []).map((still) => createMedia(still.src)));
     const blank = new Texture();
 
     const makePiece = (index: number, still: number): Piece => {
       const ratio = items[index].ratio ?? 16 / 9;
-      const place = still < 0 ? plan.film(index) : plan.still(index, still, items[index].stillRatio ?? ratio);
+      const place = still < 0 ? plan.film(index) : plan.still(index, items[index].stills![still].spot, items[index].stillRatio ?? ratio);
       const color = new Color().setStyle(items[index].color, RAW);
       const mid = onWall(...wallST(place, 0.5, 0.5));
       const mesh = new Mesh(
@@ -715,6 +775,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             uDim: { value: 0 },
             uFocus: { value: 0 },
             uShow: { value: 1 },
+            uCamT: { value: 0 },
+            uWarp: { value: 0 },
             uSize: { value: new Vector2(place.iw, place.ih) },
             uCrop: { value: new Vector4(1, 1, 0, 0) },
             uOff: { value: new Color() },
@@ -776,6 +838,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     let p = 0;
     let vel = 0;
     let speed = 0;
+    let flow = 0;
+    let charge = 0;
     let roll = 0;
     let activeIdx = -1;
     let hoverIdx = -1;
@@ -1042,6 +1106,8 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         const focus = focusOf(pc.index);
         // on the way out the last screen goes too
         u.uFocus.value = (REST + (1 - REST) * focus) * (pc.still < 0 ? 1 : STILLS);
+        u.uCamT.value = camT;
+        u.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
         u.uShow.value = 1 - smooth(clamp(warp * 4, 0, 1));
         u.uDim.value = isOpen ? 0 : ob * (dimK + 0.08);
         const frame = (pc.still < 0 ? media[pc.index] : frames[pc.index][pc.still]).current();
@@ -1066,12 +1132,18 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       tu.uReveal.value = reveal;
       tu.uDim.value = ob * dimK;
       tu.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
+      // the current in the lines runs faster and brighter while you walk
+      flow += ((still ? 0 : clamp(Math.abs(vel) * 1.8, 0, 1)) - flow) * (1 - Math.exp(-dt * 4));
+      if (!still) charge += dt * (9 + 16 * Math.max(flow, warp));
+      tu.uFlow.value = flow;
+      tu.uCharge.value = charge;
       tu.uTime.value = artTime;
       tu.uPx.value = renderer.getPixelRatio();
       outside.uniforms.uPx.value = renderer.getPixelRatio();
       outside.uniforms.uTime.value = artTime;
       outside.uniforms.uCamT.value = camT;
       outside.uniforms.uRush.value = warp * warp;
+      outside.uniforms.uBlur.value = smooth(clamp(warp * 2.5, 0, 1));
       outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * clamp(1 - post, 0, 1);
       // only the screen beside you plays; an opened film plays in the player instead
       media.forEach((m, i) => {
@@ -1307,9 +1379,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
               <h2 className="mt-1 max-w-[16ch] text-[clamp(1.6rem,4.4cqi,3.5rem)] leading-[1.05] font-light text-balance">
                 {item.title}
               </h2>
-              <p className="mt-1 text-xs font-light opacity-60 @lg:mt-2 @lg:text-sm">
-                {item.meta}
-              </p>
+              {item.meta && <p className="mt-1 text-xs font-light opacity-60 @lg:mt-2 @lg:text-sm">{item.meta}</p>}
             </motion.div>
           </AnimatePresence>
         </div>

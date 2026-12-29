@@ -85,6 +85,7 @@ void main() {
 const SKY_FRAGMENT = /* glsl */ `
 uniform sampler2D uSky;
 uniform float uFade;
+uniform float uBlur;
 varying vec3 vDirA;
 varying vec3 vDirB;
 vec3 sky(vec3 v) {
@@ -96,20 +97,21 @@ void main() {
   vec3 c = sky(vDirA) * 0.65 + sky(vDirB) * 0.45;
   // a grain finer than one shade hides the steps an 8-bit screen shows in dark gradients
   float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  gl_FragColor = vec4(max(c * uFade * 0.22 + grain / 255.0, 0.0), 1.0);
+  gl_FragColor = vec4(max(c * uFade * 0.22 * (1.0 - 0.45 * uBlur) + grain / 255.0, 0.0), 1.0);
 }`;
 
 const STAR_VERTEX = /* glsl */ `
 attribute vec3 aStar; // size, brightness, warmth
+uniform float uBlur;
 uniform float uPx;
 uniform float uTime;
 varying vec3 vColor;
 ${FAR}
 void main() {
   gl_Position = farAway(wheel(position, -uTime * 0.018));
-  gl_PointSize = aStar.x * uPx;
+  gl_PointSize = aStar.x * uPx * (1.0 + 5.0 * uBlur);
   float twinkle = 0.85 + 0.15 * sin(uTime * (0.4 + aStar.z) + position.x * 90.0);
-  vColor = mix(vec3(0.78, 0.85, 1.0), vec3(1.0, 0.9, 0.8), aStar.z) * aStar.y * twinkle;
+  vColor = mix(vec3(0.78, 0.85, 1.0), vec3(1.0, 0.9, 0.8), aStar.z) * aStar.y * twinkle / pow(1.0 + 5.0 * uBlur, 2.0);
 }`;
 
 const DUST_HEAD = /* glsl */ `
@@ -127,12 +129,13 @@ vec3 around(float t) { return spine(t) + vec3(cos(aSeed.x) * aSeed.y, sin(aSeed.
 
 const DUST_VERTEX = /* glsl */ `
 uniform float uPx;
+uniform float uBlur;
 ${DUST_HEAD}
 void main() {
   vec4 mv = modelViewMatrix * vec4(around(along()), 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(uPx * 14.0 / max(-mv.z, 1.0), 1.2 * uPx, 2.6 * uPx);
-  vColor = INK * 0.3 * smoothstep(1.0, 5.0, -mv.z) * (1.0 - smoothstep(24.0, 56.0, -mv.z));
+  gl_PointSize = clamp(uPx * 14.0 / max(-mv.z, 1.0), 1.2 * uPx, 2.6 * uPx) * (1.0 + 5.0 * uBlur);
+  vColor = INK * 0.3 / pow(1.0 + 5.0 * uBlur, 2.0) * smoothstep(1.0, 5.0, -mv.z) * (1.0 - smoothstep(24.0, 56.0, -mv.z));
 }`;
 
 const POINT_FRAGMENT = /* glsl */ `
@@ -151,7 +154,7 @@ void main() {
   float t = along() + aEnd * (1.0 + abs(aSeed.w) * 0.25) * (1.0 + uRush * 7.0);
   vec4 mv = modelViewMatrix * vec4(around(t), 1.0);
   gl_Position = projectionMatrix * mv;
-  vColor = INK * 0.3 * uRush * (1.0 - aEnd) * smoothstep(1.0, 6.0, -mv.z) * (1.0 - smoothstep(26.0, 58.0, -mv.z));
+  vColor = INK * 0.08 * uRush * (1.0 - aEnd) * smoothstep(1.0, 6.0, -mv.z) * (1.0 - smoothstep(26.0, 58.0, -mv.z));
 }`;
 
 const LINE_FRAGMENT = /* glsl */ `
@@ -237,6 +240,8 @@ export function buildOutside(renderer: WebGLRenderer) {
     uPx: { value: 1 },
     uFade: { value: 0 },
     uRush: { value: 0 },
+    /** 1 throws everything out here out of focus, leaving the corridor alone sharp. */
+    uBlur: { value: 0 },
   };
   const material = (vertexShader: string, fragmentShader: string) =>
     new ShaderMaterial({
