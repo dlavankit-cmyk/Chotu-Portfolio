@@ -40,6 +40,7 @@ export default function App() {
         <EndPage
           buttonRef={backButton}
           buttonHidden={leaving}
+          label={BACK}
           onBack={(rect) => {
             setLabel(BACK);
             setDoor(rect);

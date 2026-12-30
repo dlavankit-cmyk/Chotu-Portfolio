@@ -185,164 +185,102 @@ body {
   border: 1px solid rgb(244 244 242 / 0.75);
 }
 
-/* The last page: a lens with him in the glass. It arrives out of focus and its ring turns to sharpen it. */
+/* The last page: the frame from the opening, a line, three plain icons and the same button. */
 .end-page {
   display: flex;
   min-height: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 28px;
-  padding: 24px;
+  padding: 20px;
   text-align: center;
 }
 
-.end-words {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.end-words h1 {
-  font-size: clamp(32px, 4.6vw, 64px);
-  font-weight: 300;
-  line-height: 1.08;
-  text-wrap: balance;
-}
-
-.end-words p {
-  margin: 14px 0 28px;
-  font-size: 18px;
-  font-weight: 300;
-  opacity: 0.7;
-}
-
-.lens {
-  --size: min(84vw, 52dvh, 400px);
+.end-frame {
   position: relative;
   flex: none;
-  width: var(--size);
-  height: var(--size);
-}
-
-.lens-glass {
-  position: absolute;
-  inset: 14%;
   overflow: hidden;
-  border-radius: 50%;
+  width: min(100%, 54dvh, 440px);
+  aspect-ratio: 3 / 2;
+  border-radius: 16px;
 }
 
-.lens-glass img {
-  width: 100%;
+.end-frame > div {
   height: 100%;
-  object-fit: cover;
-  transform: scale(1.1) translate(calc(var(--x, 0) * -7%), calc(var(--y, 0) * -7%));
-  transition:
-    filter 1.3s cubic-bezier(0.3, 0, 0.2, 1),
-    transform 0.5s ease-out;
+  background-size: 100% 100%;
+  transition: transform 0.8s cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 
-/* the edge of the glass falls into shadow, with a soft light across the top */
-.lens-glass::after {
-  content: "";
+.end-frame b {
   position: absolute;
-  inset: 0;
+  width: 14px;
+  height: 14px;
+  border-color: rgb(255 255 255 / 0.85);
+}
+
+/* the record light, breathing */
+.end-frame i {
+  position: absolute;
+  top: 13px;
+  right: 13px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background:
-    radial-gradient(ellipse 60% 26% at 36% 9%, rgb(255 255 255 / 0.2), transparent),
-    radial-gradient(circle, transparent 52%, rgb(0 0 0 / 0.75) 72%);
+  background: #ff2d2d;
+  animation: record 2.4s ease-in-out infinite;
 }
 
-.lens-glass p {
-  position: absolute;
-  z-index: 1;
-  inset: auto 0 12%;
-  text-align: center;
+.end-page h1 {
+  margin-top: clamp(14px, 3.6dvh, 32px);
+  font-size: min(8.2vw, clamp(26px, 5dvh, 44px));
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.end-page p {
+  margin-top: 6px;
   font-size: 18px;
-  text-shadow: 0 0 12px #000, 0 0 4px #000;
-  transition: opacity 0.2s;
+  font-weight: 300;
+  opacity: 0.65;
 }
 
-.lens-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  pointer-events: none;
-  transition: transform 1.5s cubic-bezier(0.25, 0, 0.15, 1);
+.end-page ul {
+  display: flex;
+  gap: 12px;
+  margin: clamp(4px, 2dvh, 18px) 0 clamp(8px, 3dvh, 28px);
 }
 
-.lens-ring > svg {
-  width: 100%;
-  height: 100%;
-}
-
-.lens-ring li {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: rotate(var(--at)) translateY(calc(var(--size) * -0.428)) rotate(calc(var(--at) * -1));
-}
-
-.lens-ring a {
-  --d: max(44px, calc(var(--size) * 0.12));
+.end-page a {
   display: grid;
-  width: var(--d);
-  height: var(--d);
-  margin: calc(var(--d) / -2);
+  width: 48px;
+  height: 48px;
   place-items: center;
-  border-radius: 50%;
-  background: #f4f4f2;
-  color: #000;
   cursor: pointer;
-  pointer-events: auto;
+  opacity: 0.7;
   transition:
-    background-color 0.2s,
-    color 0.2s,
-    scale 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+    opacity 0.2s,
+    translate 0.3s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
 
-.lens-ring a svg {
-  width: 46%;
+.end-page a:hover,
+.end-page a:focus-visible {
+  opacity: 1;
+  translate: 0 -3px;
+}
+
+.end-page a svg {
+  width: 26px;
   fill: currentColor;
 }
 
-.lens-ring a:hover,
-.lens-ring a:focus-visible {
-  background: #ff2d2d;
-  color: #fff;
-  scale: 1.14;
-}
-
-.lens-soft img {
-  filter: blur(16px);
-}
-
-.lens-soft .lens-ring {
-  transform: rotate(-110deg);
-}
-
-@media (min-width: 800px), (min-aspect-ratio: 1.4) {
-  .end-page {
-    flex-direction: row-reverse;
-    gap: clamp(28px, 6vw, 96px);
-    text-align: left;
-  }
-
-  .end-words {
-    align-items: flex-start;
-    max-width: 8.5em;
-    font-size: clamp(32px, 4.6vw, 64px);
-  }
-
-  .lens {
-    --size: min(46vw, 82dvh, 600px);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .lens-ring,
-  .lens-glass img {
+  .end-frame > div,
+  .end-page a {
     transition: none;
+  }
+
+  .end-frame i {
+    animation: none;
   }
 }
 
