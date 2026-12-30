@@ -185,6 +185,167 @@ body {
   border: 1px solid rgb(244 244 242 / 0.75);
 }
 
+/* The last page: a lens with him in the glass. It arrives out of focus and its ring turns to sharpen it. */
+.end-page {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 24px;
+  text-align: center;
+}
+
+.end-words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.end-words h1 {
+  font-size: clamp(32px, 4.6vw, 64px);
+  font-weight: 300;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.end-words p {
+  margin: 14px 0 28px;
+  font-size: 18px;
+  font-weight: 300;
+  opacity: 0.7;
+}
+
+.lens {
+  --size: min(84vw, 52dvh, 400px);
+  position: relative;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+}
+
+.lens-glass {
+  position: absolute;
+  inset: 14%;
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.lens-glass img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.1) translate(calc(var(--x, 0) * -7%), calc(var(--y, 0) * -7%));
+  transition:
+    filter 1.3s cubic-bezier(0.3, 0, 0.2, 1),
+    transform 0.5s ease-out;
+}
+
+/* the edge of the glass falls into shadow, with a soft light across the top */
+.lens-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 60% 26% at 36% 9%, rgb(255 255 255 / 0.2), transparent),
+    radial-gradient(circle, transparent 52%, rgb(0 0 0 / 0.75) 72%);
+}
+
+.lens-glass p {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 12%;
+  text-align: center;
+  font-size: 18px;
+  text-shadow: 0 0 12px #000, 0 0 4px #000;
+  transition: opacity 0.2s;
+}
+
+.lens-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: transform 1.5s cubic-bezier(0.25, 0, 0.15, 1);
+}
+
+.lens-ring > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.lens-ring li {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: rotate(var(--at)) translateY(calc(var(--size) * -0.428)) rotate(calc(var(--at) * -1));
+}
+
+.lens-ring a {
+  --d: max(44px, calc(var(--size) * 0.12));
+  display: grid;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2);
+  place-items: center;
+  border-radius: 50%;
+  background: #f4f4f2;
+  color: #000;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    scale 0.25s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.lens-ring a svg {
+  width: 46%;
+  fill: currentColor;
+}
+
+.lens-ring a:hover,
+.lens-ring a:focus-visible {
+  background: #ff2d2d;
+  color: #fff;
+  scale: 1.14;
+}
+
+.lens-soft img {
+  filter: blur(16px);
+}
+
+.lens-soft .lens-ring {
+  transform: rotate(-110deg);
+}
+
+@media (min-width: 800px), (min-aspect-ratio: 1.4) {
+  .end-page {
+    flex-direction: row-reverse;
+    gap: clamp(28px, 6vw, 96px);
+    text-align: left;
+  }
+
+  .end-words {
+    align-items: flex-start;
+    max-width: 8.5em;
+    font-size: clamp(32px, 4.6vw, 64px);
+  }
+
+  .lens {
+    --size: min(46vw, 82dvh, 600px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lens-ring,
+  .lens-glass img {
+    transition: none;
+  }
+}
+
 /* Film grain over the whole site. The tile is drawn once in Grain.tsx and only ever shifted. */
 .grain {
   position: fixed;
