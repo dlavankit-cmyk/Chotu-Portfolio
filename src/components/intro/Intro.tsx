@@ -145,8 +145,8 @@ export function Intro({ leaving, onEnter }: Props) {
       const back = settle(clamp(s / 1.35));
       const swing = settle(clamp((s - 0.12) / 1.5));
       const idle = seg(s, 1.2, 2.4);
-      const fit = clamp((window.innerHeight / 2 - 12) / 190);
-      stage.style.transform = `translate(-50%, -50%) translateY(${mix(FRAME.y, CAMERA.y, back)}px) scale(${mix(1, fit, back)})`;
+      const fit = Math.min(1, (window.innerHeight / 2 - 12) / 190, Math.max(0.6, window.innerWidth / 620));
+      stage.style.transform = `translate(-50%, -50%) translateY(${mix(FRAME.y, CAMERA.y * (0.13 + 0.87 * fit), back)}px) scale(${mix(1, fit, back)})`;
       camera.draw({
         near: 1 - back,
         turn: REST.turn * swing + look.x * 0.4 + Math.sin(t * 0.6) * 0.045 * idle,

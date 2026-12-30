@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   BufferGeometry,
+  CanvasTexture,
   Color,
   DoubleSide,
   Float32BufferAttribute,
@@ -346,6 +347,33 @@ float lineOf(float t) {
   for (int i = 0; i < ${LIGHTS}; i++) g -= clamp((t - uBays[i].x) / uBays[i].y, 0.0, 1.0) * uBays[i].z;
   return g;
 }
+// Lightning that keeps to the grid: each bolt runs down the corridor along one line, jumping sideways
+// at the crossings. Returns its white-hot core and the glow around it.
+vec2 lightning(vec2 g, vec2 q, float from) {
+  vec2 lit = vec2(0.0);
+  float row = floor(g.y);
+  float ring = floor(g.y + 0.5);
+  float col = floor(g.x + 0.5);
+  for (int i = 0; i < 6; i++) {
+    float b = float(i);
+    float run = uCharge * (0.8 + 0.4 * hash(b + 0.5)) / 46.0 + b / 6.0;
+    float seed = floor(run) * 7.0 + b * 31.0;
+    float home = 2.0 + floor(hash(seed) * 33.0);
+    // lined up with the camera, so the bolts come along as you walk
+    float behind = from - 3.0 + fract(run) * 46.0 - g.y;
+    float tail = step(0.0, behind) * exp(-behind * 0.2);
+    if (tail < 0.01) continue;
+    float here = home + floor(5.0 * wander(row * 0.55 + seed));
+    float a = home + floor(5.0 * wander((ring - 1.0) * 0.55 + seed));
+    float z = home + floor(5.0 * wander(ring * 0.55 + seed));
+    float onRing = step(min(a, z), g.x) * step(g.x, max(a, z)) * step(0.5, abs(a - z));
+    float onLine = 1.0 - step(0.5, abs(col - here));
+    float flicker = 0.65 + 0.35 * hash(floor(uTime * 18.0) + b * 5.0 + row);
+    float near = min(mix(9.0, q.x, onLine), mix(9.0, q.y, onRing));
+    lit += vec2(smoothstep(0.045, 0.0, near), exp(-near * 9.0)) * tail * flicker;
+  }
+  return min(lit, vec2(1.0));
+}
 // The strip of colour in the long lines: ice, amber, pink, blue, and round again.
 vec3 strip(float x) {
   x = fract(x) * 4.0;
@@ -410,6 +438,8 @@ void main() {
   ink = mix(ink, strip(0.2 + ahead * 0.065 - uCharge * 0.008), lit);
   a = min(1.0, a * (1.0 + mix(0.7, 1.3, flow) * lit));
   vec3 col = mix(surf, ink, line * a);
+  vec2 bolt = lightning(g, q, lineOf(uCamT)) * mix(0.8, 1.0, flow) * shown;
+  col += vec3(0.62, 0.74, 1.0) * bolt.y * 0.2 + vec3(0.86, 0.92, 1.0) * bolt.x * 0.7;
   // colour carries slightly further into the dark than white does
   col = mix(uBg, col, haze(ahead * (1.0 - 0.32 * lit), uWarp));
   col = mix(col, uBg, uDim);
@@ -550,6 +580,64 @@ void main() {
   gl_FragColor = vec4(c * mix(light, 1.0, vK), mix(solid, 1.0, vK));
 }`;
 
+/** Lettering on the wall. It is lit and sinks into the dark exactly as its film does. */
+const TITLE_VERTEX = /* glsl */ `
+attribute vec3 aNormal;
+attribute float aT;
+uniform float uCamT;
+uniform float uWarp;
+varying vec2 vUv;
+varying float vHaze;
+${HAZE}
+void main() {
+  vUv = uv;
+  vHaze = haze(aT - uCamT, uWarp);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aNormal * 0.01, 1.0);
+}`;
+
+const TITLE_FRAGMENT = /* glsl */ `
+uniform sampler2D uText;
+uniform float uShow;
+varying vec2 vUv;
+varying float vHaze;
+void main() {
+  gl_FragColor = texture2D(uText, vUv) * uShow * smoothstep(0.0, 0.3, vHaze);
+}`;
+
+/**
+ * Sets the number, the title and any note as one line in a box `width` by `height`, in wall units.
+ * `right` starts the line at the left end of the box, otherwise it finishes at the right end.
+ */
+function lettering(item: CorridorItem, count: string, width: number, height: number, right: boolean) {
+  const RES = 320;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * RES);
+  canvas.height = Math.round(height * RES);
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#fff";
+  // black round the letters keeps the grid from cutting through them
+  g.shadowColor = "#000";
+  g.shadowBlur = 0.05 * RES;
+  const margin = 0.05 * RES;
+  const line = [
+    { text: count, scale: 0.5, alpha: 0.7 },
+    { text: item.title, scale: 1, alpha: 1 },
+    ...(item.meta ? [{ text: item.meta, scale: 0.5, alpha: 0.7 }] : []),
+  ];
+  let size = 0.27 * RES;
+  const font = (scale: number) => (g.font = `${scale < 1 ? 300 : 400} ${size * scale}px Outfit, sans-serif`);
+  const measure = () => line.reduce((sum, { text, scale }) => (font(scale), sum + g.measureText(text).width), size * 0.35 * (line.length - 1));
+  size *= Math.min(1, (canvas.width - margin * 2) / measure());
+  let x = right ? margin : canvas.width - margin - measure();
+  for (const { text, scale, alpha } of line) {
+    font(scale);
+    g.globalAlpha = alpha;
+    for (let k = 0; k < 3; k++) g.fillText(text, x, canvas.height / 2 + size * 0.36);
+    x += g.measureText(text).width + size * 0.35;
+  }
+  return canvas;
+}
+
 const FADE_VERTEX = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -656,7 +744,6 @@ function Detail({ item, size, count }: { item: CorridorItem; size: { w: number; 
 function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const captionRef = useRef<HTMLDivElement>(null);
   const api = useRef<Api | null>(null);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
@@ -797,6 +884,76 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
           const forward = new Vector3().crossVectors(f.up, f.right);
           return { t: tc - back, look: new Vector3(to.dot(f.right), to.dot(f.up), to.dot(forward)), step };
         }
+      });
+    };
+
+    // Titles are painted on the wall in one fixed spot for every film: right under it, at the end
+    // nearest to you, running on past it where the wall is still in view.
+    const titles = items.map(() => {
+      const mesh = new Mesh(
+        new BufferGeometry(),
+        new ShaderMaterial({
+          vertexShader: TITLE_VERTEX,
+          fragmentShader: TITLE_FRAGMENT,
+          side: DoubleSide,
+          transparent: true,
+          premultipliedAlpha: true,
+          depthWrite: false,
+          uniforms: { uText: { value: blank }, uShow: { value: 0 }, uCamT: { value: 0 }, uWarp: { value: 0 } },
+        }),
+      );
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      scene.add(mesh);
+      return mesh;
+    });
+    const probe = new PerspectiveCamera();
+    const paintTitles = (fov: number) => {
+      probe.fov = fov;
+      probe.aspect = w / h;
+      probe.updateProjectionMatrix();
+      // how far past the near side of each film its line can run before it leaves the view
+      const reach = pieces.map((pc, i) => {
+        const { t, look: to, step } = poses[i];
+        const f = frameAt(t);
+        probe.position.copy(f.center).addScaledVector(f.up, EYE + step.y).addScaledVector(f.right, step.x);
+        const forward = new Vector3().crossVectors(f.up, f.right);
+        probe.up.copy(f.up);
+        probe.lookAt(
+          probe.position.clone().addScaledVector(f.right, to.x).addScaledVector(f.up, to.y).addScaledVector(forward, to.z),
+        );
+        probe.updateMatrixWorld();
+        const onRight = pc.place.surface === "right";
+        const edge = onRight ? 1 - 48 / w : 1 - 60 / w;
+        const foot = onRight ? pc.place.s0 - 0.4 : pc.place.s1 + 0.4;
+        let far = Math.max(-1.2, pc.place.t0 - pc.place.t1 + 1.3);
+        while (far < 1.6) {
+          const q = onWall(foot, pc.place.t0 - far - 0.05).p.applyMatrix4(probe.matrixWorldInverse);
+          if (q.z > -0.2) break;
+          q.applyMatrix4(probe.projectionMatrix);
+          if (Math.abs(q.x) > edge || q.y < -0.96) break;
+          far += 0.05;
+        }
+        return far;
+      });
+      pieces.forEach((pc, i) => {
+        const { surface, s0, s1, t0, t1 } = pc.place;
+        const onRight = surface === "right";
+        const film = t1 - t0;
+        const width = film > 2.3 ? Math.min(film + reach[i], 2.8) : film + reach[i];
+        const height = 0.4;
+        const end = t0 - reach[i] + width;
+        // the right wall counts up from the floor, the left one down from the ceiling
+        const start = onRight ? s0 - height - 0.01 : s1 + 0.01;
+        const spot: Place = { ...pc.place, s0: start, s1: start + height, t0: end - width, t1: end, tc: end - width / 2, iw: width, ih: height };
+        const mesh = titles[i];
+        const map = new CanvasTexture(lettering(items[i], pad(i + 1), width, height, onRight));
+        map.premultiplyAlpha = true;
+        map.anisotropy = 8;
+        (mesh.material.uniforms.uText.value as Texture).dispose();
+        mesh.material.uniforms.uText.value = map;
+        mesh.geometry.dispose();
+        mesh.geometry = buildPanel(spot);
       });
     };
 
@@ -1098,6 +1255,13 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
           tu.uLC.value[k].set(pc.color.r, pc.color.g, pc.color.b).multiplyScalar(glow);
         }
       });
+      titles.forEach((mesh, i) => {
+        const u = mesh.material.uniforms;
+        // like its film, a title waits dimly on the wall until you get there
+        u.uShow.value = (0.16 + 0.84 * focusOf(i)) * clamp(pieces[i].on * 2, 0, 1) * (1 - ob) * (1 - smooth(clamp(warp * 4, 0, 1)));
+        u.uCamT.value = camT;
+        u.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
+      });
       const sp = pieces[shown].place;
       tu.uOpenK.value = openT > 0 ? ob : 0;
       tu.uOpenRect.value.set(sp.s0, sp.t0, sp.s1, sp.t1);
@@ -1125,39 +1289,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         else m.pause();
       });
       draw(null);
-      placeCaption();
-    };
-
-    // The title hangs beside its film, on the side the photos leave free, and comes and goes with it.
-    // Where the screen is too narrow for that it sits underneath.
-    const placeCaption = () => {
-      const el = captionRef.current;
-      if (!el) return;
-      const pc = pieces[activeIdx];
-      const seen = clamp((focusOf(activeIdx) - 0.75) / 0.25, 0, 1) * clamp(pc.on * 2, 0, 1);
-      el.style.opacity = String(seen);
-      if (!seen) return;
-      const corner = (u: number, v: number) => {
-        const q = tmp.copy(onWall(...wallST(pc.place, u, v)).p).project(camera);
-        return [((q.x + 1) / 2) * w, ((1 - q.y) / 2) * h];
-      };
-      const all4 = [corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1)];
-      const xs = all4.map((c) => c[0]);
-      const left = Math.min(...xs);
-      const right = Math.max(...xs);
-      const gap = clamp(w * 0.022, 14, 32);
-      const onRight = pc.place.surface === "right";
-      const room = onRight ? w - right - gap * 2 : left - gap - 72;
-      const s = el.style;
-      if (room >= 92) {
-        s.maxWidth = `${Math.min(room, 420)}px`;
-        s.textAlign = onRight ? "left" : "right";
-        s.transform = `translate(${onRight ? right + gap : left - gap}px, ${h / 2}px) translate(${onRight ? 0 : -100}%, -50%)`;
-      } else {
-        s.maxWidth = `${w - 40}px`;
-        s.textAlign = "center";
-        s.transform = `translate(${clamp((left + right) / 2, 100, w - 100)}px, ${Math.min(Math.max(...all4.map((c) => c[1])) + 14, h - 90)}px) translateX(-50%)`;
-      }
     };
 
     const run = () => {
@@ -1176,6 +1307,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       measurePoses(baseFov(), camera.aspect);
+      paintTitles(baseFov());
       camera.updateProjectionMatrix();
       const size = renderer.getDrawingBufferSize(new Vector2());
       for (const snap of snaps) snap.setSize(size.x, size.y);
@@ -1309,6 +1441,9 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     canvas.addEventListener("click", onClick);
     syncTheme();
     resize();
+    // the font may land after the first coat
+    let left = false;
+    Promise.all([300, 400].map((k) => document.fonts.load(`${k} 40px Outfit`))).then(() => !left && paintTitles(baseFov()));
     if (motionQuery.matches) {
       // arrive by fading up from the background
       fu.uUseTex.value = 0;
@@ -1331,8 +1466,10 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       canvas.removeEventListener("pointercancel", onUp);
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
+      left = true;
       clearTimeout(wheelTimer);
       clearTimeout(pastTimer);
+      for (const m of titles) m.material.uniforms.uText.value.dispose();
       for (const m of [...media, ...frames.flat()]) m.dispose();
       blank.dispose();
       outside.dispose();
@@ -1341,7 +1478,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         o.material.dispose();
       }
       for (const snap of snaps) snap.dispose();
-      for (const m of [tunnel, fadeQuad, ...all.map((pc) => pc.mesh)]) {
+      for (const m of [tunnel, fadeQuad, ...titles, ...all.map((pc) => pc.mesh)]) {
         m.geometry.dispose();
         m.material.dispose();
       }
@@ -1371,14 +1508,13 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       >
         <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 block size-full" />
 
-        <div aria-live="polite" className={cn("pointer-events-none absolute inset-0 transition-opacity duration-300 group-has-[ol_button:hover]/corridor:opacity-0", (leaving || opened !== null) && "opacity-0")}>
-          <div ref={captionRef} className="absolute top-0 left-0 w-max opacity-0 [text-shadow:0_0_12px_#000,0_0_4px_#000]">
-            <p className="text-xs font-light tabular-nums @lg:text-sm">
-              {pad(shown + 1)} <span className="opacity-60">/ {pad(n)}</span>
-            </p>
-            <h2 className="mt-1 text-[clamp(1.5rem,3.2cqi,2.75rem)] leading-[1.08] font-light text-balance">{item.title}</h2>
-            {item.meta && <p className="mt-1 text-xs font-light opacity-70 @lg:mt-2 @lg:text-sm">{item.meta}</p>}
-          </div>
+        {/* the lettering is part of the scene; this says it to screen readers */}
+        <div aria-live="polite" className="sr-only">
+          <p>
+            {pad(shown + 1)} / {pad(n)}
+          </p>
+          <h2>{item.title}</h2>
+          {item.meta && <p>{item.meta}</p>}
         </div>
 
         <ol
