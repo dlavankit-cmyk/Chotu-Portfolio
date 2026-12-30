@@ -1,7 +1,7 @@
 /** The last page. Put a link in `href` and its icon starts working; the paths are the logos from Simple Icons (CC0). */
 export const contact = {
   heading: "Have something to film?",
-  name: "Bhavya Dariwal, videographer",
+  name: "Bhavya Dariwal",
   /** Photos of him side by side, each 3 by 2. `rest` is the one that shows until an icon is hovered. */
   strip: "end-strip.jpg",
   shots: 4,

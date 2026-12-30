@@ -605,10 +605,10 @@ void main() {
 }`;
 
 /**
- * Sets the number, the title and any note as one line in a box `width` by `height`, in wall units.
- * `right` starts the line at the left end of the box, otherwise it finishes at the right end.
+ * Sets a title on one line in a box `width` by `height`, in wall units.
+ * `right` starts it at the left end of the box, otherwise it finishes at the right end.
  */
-function lettering(item: CorridorItem, count: string, width: number, height: number, right: boolean) {
+function lettering(title: string, width: number, height: number, right: boolean) {
   const RES = 320;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(width * RES);
@@ -619,22 +619,15 @@ function lettering(item: CorridorItem, count: string, width: number, height: num
   g.shadowColor = "#000";
   g.shadowBlur = 0.05 * RES;
   const margin = 0.05 * RES;
-  const line = [
-    { text: count, scale: 0.5, alpha: 0.7 },
-    { text: item.title, scale: 1, alpha: 1 },
-    ...(item.meta ? [{ text: item.meta, scale: 0.5, alpha: 0.7 }] : []),
-  ];
   let size = 0.27 * RES;
-  const font = (scale: number) => (g.font = `${scale < 1 ? 300 : 400} ${size * scale}px Outfit, sans-serif`);
-  const measure = () => line.reduce((sum, { text, scale }) => (font(scale), sum + g.measureText(text).width), size * 0.35 * (line.length - 1));
-  size *= Math.min(1, (canvas.width - margin * 2) / measure());
-  let x = right ? margin : canvas.width - margin - measure();
-  for (const { text, scale, alpha } of line) {
-    font(scale);
-    g.globalAlpha = alpha;
-    for (let k = 0; k < 3; k++) g.fillText(text, x, canvas.height / 2 + size * 0.36);
-    x += g.measureText(text).width + size * 0.35;
-  }
+  const set = () => {
+    g.font = `400 ${size}px Outfit, sans-serif`;
+    return g.measureText(title).width;
+  };
+  size *= Math.min(1, (canvas.width - margin * 2) / set());
+  const x = right ? margin : canvas.width - margin - set();
+  set();
+  for (let k = 0; k < 3; k++) g.fillText(title, x, canvas.height / 2 + size * 0.36);
   return canvas;
 }
 
@@ -947,7 +940,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         const start = onRight ? s0 - height - 0.01 : s1 + 0.01;
         const spot: Place = { ...pc.place, s0: start, s1: start + height, t0: end - width, t1: end, tc: end - width / 2, iw: width, ih: height };
         const mesh = titles[i];
-        const map = new CanvasTexture(lettering(items[i], pad(i + 1), width, height, onRight));
+        const map = new CanvasTexture(lettering(items[i].title, width, height, onRight));
         map.premultiplyAlpha = true;
         map.anisotropy = 8;
         (mesh.material.uniforms.uText.value as Texture).dispose();
@@ -1443,7 +1436,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     resize();
     // the font may land after the first coat
     let left = false;
-    Promise.all([300, 400].map((k) => document.fonts.load(`${k} 40px Outfit`))).then(() => !left && paintTitles(baseFov()));
+    document.fonts.load("400 40px Outfit").then(() => !left && paintTitles(baseFov()));
     if (motionQuery.matches) {
       // arrive by fading up from the background
       fu.uUseTex.value = 0;

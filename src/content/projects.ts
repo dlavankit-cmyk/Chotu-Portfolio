@@ -31,7 +31,7 @@ export const projects: CorridorItem[] = [
   film("fitness-influencer", "Fitness influencer"),
   film("karan-johar-qa", "Karan Johar Q&A"),
   // its stills come from widescreen shots, cut free of the black bars
-  film("nba-x-budx-bts", "NBA x BUDX", { meta: "Behind the scenes", ratio: 4 / 3, stillRatio: 1.8 }),
+  film("nba-x-budx-bts", "NBA x BUDX", { ratio: 4 / 3, stillRatio: 1.8 }),
   film("adidas-collab", "Adidas collab"),
   film("t20-campaign", "T20 campaign"),
   film("hype-creation", "Hype creation", { ratio: 2 }),
