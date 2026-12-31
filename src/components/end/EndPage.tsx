@@ -15,12 +15,13 @@ type Props = {
 
 export function EndPage({ buttonRef, buttonHidden, label, onBack }: Props) {
   const [over, setOver] = useState<(typeof contact.links)[number] | null>(null);
-  // the shots run past once as you arrive, and each icon cuts to one of its own
-  const shot = buttonHidden ? 0 : (over?.shot ?? contact.rest);
+  // each icon cuts to a shot of its own
+  const shot = over?.shot ?? contact.rest;
 
   return (
     <section className="absolute inset-0 overflow-y-auto bg-background">
-      <div className="end-page">
+      {/* the button lands on an empty page, and only then does the rest come in */}
+      <div className={buttonHidden ? "end-page end-waiting" : "end-page"}>
         <div className="end-frame" role="img" aria-label={contact.photoAlt}>
           <div
             style={{

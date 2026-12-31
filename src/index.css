@@ -196,6 +196,49 @@ body {
   text-align: center;
 }
 
+.end-waiting > :not(button) {
+  visibility: hidden;
+}
+
+/* top to bottom, once the button is down */
+.end-page:not(.end-waiting) > :not(button) {
+  animation: end-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+.end-page:not(.end-waiting) > .end-frame:not(button) {
+  animation-delay: 0.25s;
+}
+
+.end-page:not(.end-waiting) > h1:not(button) {
+  animation-delay: 0.6s;
+}
+
+.end-page:not(.end-waiting) > p:not(button) {
+  animation-delay: 0.75s;
+}
+
+.end-page:not(.end-waiting) > ul:not(button) {
+  animation-delay: 0.9s;
+}
+
+@keyframes end-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+}
+
+/* the shots run past once as the photo arrives */
+.end-page:not(.end-waiting) .end-frame > div {
+  animation: end-run 1.3s 0.45s cubic-bezier(0.3, 0.8, 0.2, 1) backwards;
+}
+
+@keyframes end-run {
+  from {
+    transform: none;
+  }
+}
+
 .end-frame {
   position: relative;
   flex: none;
@@ -279,7 +322,9 @@ body {
     transition: none;
   }
 
-  .end-frame i {
+  .end-frame i,
+  .end-page:not(.end-waiting) > :not(button),
+  .end-page:not(.end-waiting) .end-frame > div {
     animation: none;
   }
 }

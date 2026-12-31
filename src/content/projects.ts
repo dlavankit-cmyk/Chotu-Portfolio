@@ -8,11 +8,12 @@ const PORTRAIT = 9 / 16;
 const film = (
   slug: string,
   title: string,
+  description: string,
   { ratio = PORTRAIT, spots = ["ceiling", "side"], ...rest }: Partial<CorridorItem> & { spots?: Spot[] } = {},
 ): CorridorItem => ({
   title,
   ratio,
-  description: "Add a few lines about this film here: the brief, your role and what you shot.",
+  description,
   color: "#8f8f8b",
   video: `media/lite/${slug}.mp4`,
   hd: `media/hd/${slug}.mp4`,
@@ -25,15 +26,15 @@ const film = (
 const ALL: Spot[] = ["ceiling", "floor", "side"];
 
 export const projects: CorridorItem[] = [
-  film("varun-r1", "Varun R1", { spots: ALL }),
-  film("amin-x-nykaa", "Amin x Nykaa", { spots: ALL }),
-  film("hackathon-reel", "Hackathon reel", { ratio: 4 / 3, spots: ALL }),
-  film("fitness-influencer", "Fitness influencer"),
-  film("karan-johar-qa", "Karan Johar Q&A"),
+  film("varun-r1", "Varun R1", "Varun takes the court in his MPBL jersey and talks about the game he grew up playing. Fast handheld drives and shots at the rim, then a quiet moment in the stands.", { spots: ALL }),
+  film("amin-x-nykaa", "Amin x Nykaa", "One day with Amin before his set at Nykaaland in New Delhi. It starts with picking an outfit on the app in a hotel room and ends in front of the festival crowd.", { spots: ALL }),
+  film("hackathon-reel", "Hackathon reel", "An AI agent hackathon in San Francisco, from the opening talk to the winning team. Warm, candid shots of people building against the clock.", { ratio: 4 / 3, spots: ALL }),
+  film("fitness-influencer", "Fitness influencer", "A short, hard-hitting gym edit. Low light, close-ups of every rep, and titles that land on the beat."),
+  film("karan-johar-qa", "Karan Johar Q&A", "Karan Johar rates Gen Z romance out of ten, from sending reels to making playlists. A quick studio Q&A with bold on-screen questions and scores."),
   // its stills come from widescreen shots, cut free of the black bars
-  film("nba-x-budx-bts", "NBA x BUDX", { ratio: 4 / 3, stillRatio: 1.8 }),
-  film("adidas-collab", "Adidas collab"),
-  film("t20-campaign", "T20 campaign"),
-  film("hype-creation", "Hype creation", { ratio: 2 }),
-  film("0729", "PYROX", { spots: ALL }),
+  film("nba-x-budx-bts", "NBA x BUDX", "Behind the scenes at the BUDX NBA House. Passes on, cameras up, and a look at the crew working the courtside, the crowd and the lights.", { ratio: 4 / 3, stillRatio: 1.8 }),
+  film("adidas-collab", "Adidas collab", "A playful adidas spot shot around the city. Sneakers fall from the sky, grow bigger than the person wearing them, and never stop moving."),
+  film("t20-campaign", "T20 campaign", "Match night at home with Instamart. Three fans in India jerseys, one phone, and snacks that arrive before the next over."),
+  film("hype-creation", "Hype creation", "The story behind a clothing brand, told in the studio. Sketches, fabric and late nights, up to the finished piece on the stand.", { ratio: 2 }),
+  film("0729", "PYROX", "Race day on the floor, station by station. Rowing, ski pulls and heavy carries, with the camera close enough to feel the effort.", { spots: ALL }),
 ];
