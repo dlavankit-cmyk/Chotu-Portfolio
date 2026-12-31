@@ -36,5 +36,5 @@ export const projects: CorridorItem[] = [
   film("adidas-collab", "Adidas collab", "A playful adidas spot shot around the city. Sneakers fall from the sky, grow bigger than the person wearing them, and never stop moving."),
   film("t20-campaign", "T20 campaign", "Match night at home with Instamart. Three fans in India jerseys, one phone, and snacks that arrive before the next over."),
   film("hype-creation", "Hype creation", "The story behind a clothing brand, told in the studio. Sketches, fabric and late nights, up to the finished piece on the stand.", { ratio: 2 }),
-  film("0729", "PYROX", "Race day on the floor, station by station. Rowing, ski pulls and heavy carries, with the camera close enough to feel the effort.", { spots: ALL }),
+  film("0729", "HYROX", "Race day on the floor, station by station. Rowing, ski pulls and heavy carries, with the camera close enough to feel the effort.", { spots: ALL }),
 ];
