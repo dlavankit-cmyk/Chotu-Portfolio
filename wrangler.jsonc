@@ -1,0 +1,7 @@
+{
+  // Cloudflare: build the site, then serve dist/ as it is. There is no server code.
+  "name": "chotu-portfolio",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "npm run build" },
+  "assets": { "directory": "./dist" }
+}
