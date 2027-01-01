@@ -6,10 +6,30 @@
     {"id": "commercials", "label": "Commercials"},
     {"id": "edits", "label": "Edits"},
     {"id": "influencers", "label": "Influencers"},
-    {"id": "cafes", "label": "Cafes"}
+    {"id": "cafes", "label": "Cafes", "placeholder": true}
   ],
+  "loops": {
+    "about": "What the screens can play. Each is a shot out of a film in the tunnels: from and to are seconds in that film, crop is x, y, width, height as shares of its frame (no captions, no logos). It plays there and back in `seconds`, easing at both ends, so it never jumps. centre is where the subject sits across the loop, for narrow windows. After a change here run tools/make_loops.py.",
+    "shoes in the sky": {"film": "adidas", "from": 0.2, "to": 0.86, "seconds": 8, "crop": [0, 0.33, 1, 0.3164], "centre": 0.5, "level": 0.28},
+    "lacing up": {"film": "adidas", "from": 11.38, "to": 12.02, "seconds": 7, "crop": [0, 0.42, 1, 0.3164], "centre": 0.62, "level": 0.28},
+    "on court": {"film": "varun", "from": 17.08, "to": 20.5, "seconds": 9, "crop": [0, 0.15, 1, 0.3164], "centre": 0.55, "level": 0.22},
+    "locker room": {"film": "varun", "from": 33.75, "to": 36.05, "seconds": 8, "crop": [0, 0.145, 1, 0.3164], "centre": 0.52, "level": 0.24},
+    "in the studio": {"film": "karan", "from": 15.6, "to": 18.4, "seconds": 9, "crop": [0, 0.175, 1, 0.3164], "centre": 0.5, "level": 0.33},
+    "ice cream": {"film": "karan", "from": 28.07, "to": 28.45, "seconds": 9, "crop": [0, 0.22, 1, 0.3164], "zoom": 1.07, "centre": 0.62, "level": 0.2},
+    "paper patterns": {"film": "hype", "from": 1.68, "to": 4.5, "seconds": 9, "crop": [0.2, 0, 0.71, 0.8], "centre": 0.5, "level": 0.25},
+    "drawing": {"film": "hype", "from": 12.2, "to": 14.3, "seconds": 8, "crop": [0.17, 0, 0.71, 0.8], "centre": 0.5, "level": 0.2},
+    "hotel room": {"film": "amin", "from": 14, "to": 15.9, "seconds": 8, "crop": [0, 0.19, 1, 0.3164], "centre": 0.5, "level": 0.25}
+  },
   "camera": {"position": [0, 1.5, -0.1], "pitchDownDeg": 33, "desktop": {"halfHeight": 0.4877, "halfWidth": 0.867}, "phone": {"halfWidth": 0.381}},
+  "plate": {
+    "about": "What the finished pictures cover, as tangents from the middle of the view: to either side, up and down. `surround` is a second, softer picture of everything round the chair; it shows past the edge of the first one, in very wide windows and while the camera turns to a screen. still is the picture for browsers without 3D. /dev/plates.html checks all of it.",
+    "desktop": {"halfWidth": 1.22, "up": 0.73, "down": 0.74, "pixels": 6144},
+    "phone": {"halfWidth": 0.45, "up": 0.65, "down": 1.16, "pixels": 3072},
+    "surround": {"pixels": 6144},
+    "still": {"desktop": {"halfWidth": 1.8, "up": 0.9, "down": 0.92}, "phone": {"halfWidth": 0.45, "up": 0.65, "down": 1.16}}
+  },
   "table": {"width": 9, "frontZ": -0.9, "backZ": -3.4, "thickness": 0.035},
+  "room": {"halfWidth": 4.5, "floor": -0.74, "ceiling": 2.6, "back": 2.5},
   "wall": {
     "z": -3.42,
     "height": 2.6,
@@ -17,7 +37,7 @@
     "rails": [0.56, 1.12],
     "cables": [
       [[-2.3, 1.12], [-1.6, 0.5], [-0.72, 0.56]],
-      [[-0.6, 1.12], [0.0, 0.28], [0.6, 0.56]],
+      [[-0.6, 1.12], [0, 0.28], [0.6, 0.56]],
       [[0.72, 1.12], [1.2, 0.35], [1.9, 0.56]],
       [[-1.9, 0.56], [-1.75, 0.2], [-1.5, 0]],
       [[0.6, 0.56], [0.45, 0.15], [0.2, 0]],
@@ -26,48 +46,13 @@
     ]
   },
   "monitors": {
-    "topLeft": {
-      "category": "commercials",
-      "main": false,
-      "desktop": {"at": [-1.25, 0.79, -2.74], "ry": 20, "width": 1.0, "height": 0.562},
-      "phone": {"at": [-0.606, 0.79, -2.315], "ry": 62.8, "width": 0.78, "height": 0.46}
-    },
-    "topCentre": {
-      "category": "commercials",
-      "main": true,
-      "desktop": {"at": [0, 0.79, -2.92], "ry": 0, "width": 1.06, "height": 0.596},
-      "phone": {"at": [0.07, 0.824, -2.741], "ry": 6, "width": 0.845, "height": 0.528}
-    },
-    "topRight": {
-      "category": "cafes",
-      "main": true,
-      "desktop": {"at": [1.25, 0.79, -2.74], "ry": -20, "width": 1.0, "height": 0.562},
-      "phone": {"at": [0.794, 0.79, -2.175], "ry": -45, "width": 0.78, "height": 0.46}
-    },
-    "lowLeft": {
-      "category": "influencers",
-      "main": false,
-      "desktop": {"at": [-1.31, 0.31, -2.14], "ry": 30, "width": 0.84, "height": 0.472},
-      "phone": {"at": [-0.663, 0.281, -1.605], "ry": 74.6, "width": 0.8, "height": 0.361}
-    },
-    "midLeft": {
-      "category": "influencers",
-      "main": true,
-      "desktop": {"at": [-0.48, 0.31, -2.46], "ry": 10, "width": 0.86, "height": 0.484},
-      "phone": {"at": [-0.197, 0.288, -2.173], "ry": 30.6, "width": 0.603, "height": 0.375}
-    },
-    "midRight": {
-      "category": "edits",
-      "main": true,
-      "desktop": {"at": [0.48, 0.31, -2.46], "ry": -10, "width": 0.86, "height": 0.484},
-      "phone": {"at": [0.427, 0.301, -2.469], "ry": -35.1, "width": 0.649, "height": 0.401}
-    },
-    "lowRight": {
-      "category": "edits",
-      "main": false,
-      "desktop": {"at": [1.31, 0.31, -2.14], "ry": -30, "width": 0.84, "height": 0.472},
-      "phone": {"at": [0.809, 0.284, -1.831], "ry": -78, "width": 0.8, "height": 0.369}
-    }
+    "topLeft": {"category": "commercials", "main": false, "loop": "lacing up", "desktop": {"at": [-1.25, 0.79, -2.74], "ry": 20, "width": 1, "height": 0.562}, "phone": {"at": [-0.606, 0.79, -2.315], "ry": 62.8, "width": 0.78, "height": 0.46}},
+    "topCentre": {"category": "commercials", "main": true, "loop": "shoes in the sky", "desktop": {"at": [0, 0.79, -2.92], "ry": 0, "width": 1.06, "height": 0.596}, "phone": {"at": [0.07, 0.824, -2.741], "ry": 6, "width": 0.845, "height": 0.528}},
+    "topRight": {"category": "cafes", "main": true, "loop": "paper patterns", "desktop": {"at": [1.25, 0.79, -2.74], "ry": -20, "width": 1, "height": 0.562}, "phone": {"at": [0.794, 0.79, -2.175], "ry": -45, "width": 0.78, "height": 0.46}},
+    "lowLeft": {"category": "influencers", "main": false, "loop": "ice cream", "desktop": {"at": [-1.31, 0.31, -2.14], "ry": 30, "width": 0.84, "height": 0.472}, "phone": {"at": [-0.663, 0.281, -1.605], "ry": 74.6, "width": 0.8, "height": 0.361}},
+    "midLeft": {"category": "influencers", "main": true, "loop": "in the studio", "desktop": {"at": [-0.48, 0.31, -2.46], "ry": 10, "width": 0.86, "height": 0.484}, "phone": {"at": [-0.197, 0.288, -2.173], "ry": 30.6, "width": 0.603, "height": 0.375}},
+    "midRight": {"category": "edits", "main": true, "loop": "on court", "desktop": {"at": [0.48, 0.31, -2.46], "ry": -10, "width": 0.86, "height": 0.484}, "phone": {"at": [0.427, 0.301, -2.469], "ry": -35.1, "width": 0.649, "height": 0.401}},
+    "lowRight": {"category": "edits", "main": false, "loop": "locker room", "desktop": {"at": [1.31, 0.31, -2.14], "ry": -30, "width": 0.84, "height": 0.472}, "phone": {"at": [0.809, 0.284, -1.831], "ry": -78, "width": 0.8, "height": 0.369}}
   },
   "objects": [
     {"name": "tall can", "at": [-0.44, -1.5], "r": 0.033, "h": 0.16},
@@ -75,8 +60,8 @@
     {"name": "pen cup", "at": [0.45, -1.9], "r": 0.05, "h": 0.12, "phone": {"at": [0.41, -1.88]}},
     {"name": "wooden hand", "at": [0.62, -1.72], "r": 0.025, "h": 0.16, "phone": {"at": [0.52, -1.69]}},
     {"name": "camera body", "at": [0.72, -1.38], "size": [0.17, 0.1, 0.13], "ry": -20, "phone": {"at": [0.57, -1.24]}},
-    {"name": "headphones", "at": [1.0, -1.55], "size": [0.2, 0.07, 0.18], "ry": 25, "phone": {"at": [0.57, -1.46]}},
-    {"name": "sketchbook", "at": [-0.5, -1.2], "size": [0.2, 0.025, 0.27], "ry": 8, "phone": {"at": [-0.45, -1.13]}},
+    {"name": "headphones", "at": [1, -1.55], "size": [0.2, 0.07, 0.18], "ry": 25, "phone": {"at": [0.57, -1.46]}},
+    {"name": "sketchbook", "at": [-0.5, -1.2], "size": [0.2, 0.025, 0.27], "ry": 8, "phone": {"at": [-0.5, -1.14]}},
     {"name": "pen tablet", "at": [-0.78, -1.62], "size": [0.34, 0.012, 0.22], "ry": 12, "phone": {"at": [-0.4, -1.7], "ry": 18}},
     {"name": "ink bottles and lenses", "at": [-0.84, -1.26], "size": [0.16, 0.11, 0.12], "ry": 15, "phone": {"at": [-0.66, -1.08]}},
     {"name": "card reader", "at": [0.3, -1.68], "size": [0.1, 0.03, 0.08], "ry": 20},
@@ -89,7 +74,7 @@
     "about": "a stand-in until he is built: balls are centre, radii, lean; limbs are from, to, radius at each end",
     "balls": [[[0, 0.425, -1.175], [0.093, 0.118, 0.108], 18], [[0, 0.13, -0.86], [0.185, 0.33, 0.13], 34]],
     "limbs": [
-      [[-0.1, 0.285, -1.0], [0.1, 0.285, -1.0], 0.085, 0.085],
+      [[-0.1, 0.285, -1], [0.1, 0.285, -1], 0.085, 0.085],
       [[-0.12, 0.275, -0.99], [-0.315, 0.075, -1.11], 0.085, 0.062],
       [[-0.315, 0.075, -1.11], [-0.215, 0.045, -1.41], 0.062, 0.042],
       [[-0.215, 0.032, -1.42], [-0.19, 0.018, -1.5], 0.034, 0.02],
@@ -98,6 +83,6 @@
       [[0.215, 0.032, -1.42], [0.19, 0.018, -1.5], 0.034, 0.02]
     ]
   },
-  "light": {"lamp": {"at": [0, 1.25, -1.55], "to": [0, 0, -1.45], "power": 5.5, "spreadDeg": 64}},
+  "light": {"lamp": {"at": [0, 1.25, -1.55], "to": [0, 0, -1.45], "power": 2.6, "spreadDeg": 54, "colour": "#ffb98a"}, "ambient": 0.07, "screens": 1, "idle": 0.6, "others": 0.35},
   "grain": {"cell": 1.5, "amount": 1}
 }

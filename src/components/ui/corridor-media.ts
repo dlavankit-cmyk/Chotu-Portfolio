@@ -76,6 +76,21 @@ export function createMedia(poster?: string, video?: string) {
       el.muted = !on;
       if (on) el.currentTime = 0;
     },
+    /** Gets the film to this second, ready to run on from there. */
+    cue(time: number) {
+      if (!video) return;
+      el.preload = "auto";
+      const seek = () => void (el.currentTime = time);
+      if (el.readyState >= 1) seek();
+      else el.addEventListener("loadedmetadata", seek, { once: true });
+      if (el.paused && el.networkState === 0) el.load();
+    },
+    /** Whether it is showing the film itself, near this second. */
+    isAt: (time: number) => el.readyState >= 2 && !el.seeking && Math.abs(el.currentTime - time) < 0.6,
+    ready: () => el.readyState >= 2 && !el.seeking,
+    rate: (speed: number) => void (el.playbackRate = speed),
+    /** The element that is on the wall at the moment. */
+    source: () => (video && el.readyState >= 2 && el.videoWidth ? el : (still.image as HTMLImageElement)),
     /** What to draw right now, or null for the placeholder. */
     current() {
       if (video && el.readyState >= 2 && el.videoWidth) return { texture: film as Texture, aspect: el.videoWidth / el.videoHeight };

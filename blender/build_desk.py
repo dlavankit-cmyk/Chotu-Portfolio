@@ -99,8 +99,16 @@ t = L["table"]
 depth = t["frontZ"] - t["backZ"]
 file_under(box("table", (t["width"], depth, t["thickness"]), (0, -(t["frontZ"] + t["backZ"]) / 2, -t["thickness"] / 2), material("table", (0.62,) * 3)), "Table")
 
-w = L["wall"]
-file_under(box("wall", (t["width"] + 1, 0.02, w["height"]), (0, -w["z"] + 0.01, w["height"] / 2 - 0.1), dark), "Wall")
+w, room = L["wall"], L["room"]
+# closed on every side: wherever the camera turns, it looks at something
+deep, tall = room["back"] - w["z"], room["ceiling"] - room["floor"]
+mid = ((room["ceiling"] + room["floor"]) / 2, -(room["back"] + w["z"]) / 2)
+file_under(box("wall", (room["halfWidth"] * 2, 0.02, tall), (0, -w["z"] + 0.01, mid[0]), dark), "Wall")
+file_under(box("room back", (room["halfWidth"] * 2, 0.02, tall), (0, -room["back"] - 0.01, mid[0]), dark), "Room")
+file_under(box("room left", (0.02, deep, tall), (-room["halfWidth"] - 0.01, mid[1], mid[0]), dark), "Room")
+file_under(box("room right", (0.02, deep, tall), (room["halfWidth"] + 0.01, mid[1], mid[0]), dark), "Room")
+file_under(box("floor", (room["halfWidth"] * 2, deep, 0.02), (0, mid[1], room["floor"] - 0.01), dark), "Room")
+file_under(box("ceiling", (room["halfWidth"] * 2, deep, 0.02), (0, mid[1], room["ceiling"] + 0.01), dark), "Room")
 for i, x in enumerate(w["posts"]):
     file_under(box(f"rack post {i + 1}", (0.035, 0.035, w["height"]), (x, -w["z"] - 0.03, w["height"] / 2), metal), "Wall")
 for i, y in enumerate(w["rails"]):
@@ -140,9 +148,10 @@ for q in L["objects"]:
         if o.get("hidden") or (form == "phone" and not q.get("phone")):
             continue
         name = o["name"] + (" (phone)" if form == "phone" else "")
-        h = o["size"][1] if "size" in o else o["h"]
+        k = o.get("scale", 1)
+        h = (o["size"][1] if "size" in o else o["h"]) * k
         at = (o["at"][0], -o["at"][1], h / 2)
-        made = box(name, (o["size"][0], o["size"][2], h), at, thing, R(o.get("ry", 0))) if "size" in o else cone(name, o["r"], o["r"], h, at, thing)
+        made = box(name, (o["size"][0] * k, o["size"][2] * k, h), at, thing, R(o.get("ry", 0))) if "size" in o else cone(name, o["r"] * k, o["r"] * k, h, at, thing)
         file_under(made, "Objects", "both" if not q.get("phone") else form)
 
 grey = material("stand-in", (0.16,) * 3)
@@ -161,6 +170,7 @@ for i, (a, b, ra, rb) in enumerate(L["person"]["limbs"]):
 q = L["light"]["lamp"]
 la = bpy.data.lights.new("lamp pool", "SPOT")
 la.energy, la.spot_size, la.spot_blend, la.shadow_soft_size = q["power"] * 6, R(min(178, q["spreadDeg"] * 2)), 1, 0.08
+la.color = linear(q["colour"][1:])
 lamp = bpy.data.objects.new("lamp pool", la)
 lamp.location = B(q["at"])
 lamp.rotation_euler = (B(q["to"]) - lamp.location).to_track_quat("-Z", "Y").to_euler()
@@ -184,5 +194,26 @@ for scene, form, size in ((desktop, "desktop", (1440, 810)), (phone, "phone", (3
     scene.render.engine, scene.view_settings.view_transform = "CYCLES", "Standard"
     scene.cycles.samples, scene.cycles.use_denoising = 24, True
     scene.unit_settings.system = "METRIC"
+
+# the cameras for the finished pictures: one wide plate each, and one that looks all the way round for what lies past it
+for scene, form in ((desktop, "desktop"), (phone, "phone")):
+    p = L["plate"][form]
+    wide, high = 2 * p["halfWidth"], p["up"] + p["down"]
+    cam = bpy.data.cameras.new(f"plate {form}")
+    cam.sensor_fit, cam.sensor_width, cam.clip_start = "HORIZONTAL", 36, 0.05
+    cam.lens = 36 / wide
+    # more below the middle than above: the picture is shifted, not tilted. Blender counts shifts in widths or heights, whichever is longer
+    cam.shift_y = (p["up"] - p["down"]) / 2 / (wide if cam.sensor_fit == "HORIZONTAL" else max(wide, high))
+    cam["pixels"] = [p["pixels"], round(p["pixels"] * high / wide)]
+    o = bpy.data.objects.new(cam.name, cam)
+    o.location, o.rotation_euler = B(c["position"]), (R(90 - c["pitchDownDeg"]), 0, 0)
+    file_under(o, "Camera", form)
+cam = bpy.data.cameras.new("surround")
+cam.type, cam.clip_start = "PANO", 0.05
+cam.panorama_type = "EQUIRECTANGULAR"
+cam["pixels"] = [L["plate"]["surround"]["pixels"], L["plate"]["surround"]["pixels"] // 2]
+o = bpy.data.objects.new(cam.name, cam)
+o.location, o.rotation_euler = B(c["position"]), (R(90), 0, 0)
+file_under(o, "Camera")
 
 bpy.ops.wm.save_as_mainfile(filepath=OUT, compress=True)

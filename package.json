@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "start": "npm run build && vite preview --open",
+    "edit": "vite --open \"/?edit\"",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },

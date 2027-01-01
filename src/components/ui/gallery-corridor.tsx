@@ -19,6 +19,8 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  LinearFilter,
+  VideoTexture,
   WebGLRenderer,
   WebGLRenderTarget,
   Texture,
@@ -48,6 +50,22 @@ export type CorridorItem = {
 /** Where a still hangs: over the film, under it, or beside it on the same wall. */
 export type Spot = "ceiling" | "floor" | "side";
 
+/** x, y, width, height from the top left corner, as shares of the whole. */
+type Part = [number, number, number, number];
+/**
+ * A film on its way in from another screen that it fills: `source` shows the part `crop` of it, and the
+ * window is filled by the part `window` of that. It comes down onto its place on the wall, still playing.
+ */
+export type Carry = {
+  index: number;
+  source: HTMLVideoElement | HTMLImageElement;
+  window: Part;
+  /** Where in the film `source` is, or will be this many seconds from now; `speed` is how fast it runs. */
+  at: (ahead?: number) => { time: number; speed: number; crop: Part };
+  /** Seconds until it is handed over. */
+  due: number;
+};
+
 export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   items: CorridorItem[];
   /** Called once the rush past the last piece has finished, or the one that `switching` started. */
@@ -63,6 +81,15 @@ export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   hold?: boolean;
   /** Set to rush off into the dark; answer `onExit` with new items and the walk comes out among those. */
   switching?: boolean;
+  /** Given while held, so the film can get ready; letting go then starts from it instead of from the far end. */
+  carry?: Carry | null;
+  /** The carried film fills the window here, exactly as it does on the screen it came from. */
+  onCarried?: () => void;
+  /** It has come down onto the wall. */
+  onSettled?: () => void;
+  /** Set to lift the film in front of you off the wall until this part of it fills the window. */
+  lifting?: ((index: number) => Part) | null;
+  onLifted?: (index: number, source: HTMLVideoElement | HTMLImageElement) => void;
 };
 
 type Surface = "floor" | "right" | "ceil" | "left";
@@ -106,6 +133,9 @@ const WARP = 3;
 /** The shorter one between two corridors. */
 const SWITCH = 1.5;
 const OPEN = 1.05;
+/** A film's way down onto the wall from a full window, and back up. */
+const SETTLE = 0.95;
+const LIFT = 0.6;
 const FADE = 0.45;
 /** How far it also steps back towards the facing wall, so screens are seen less edge-on. */
 const STEP = 0.4;
@@ -508,6 +538,10 @@ uniform vec3 uTint;
 uniform sampler2D uVid;
 uniform float uHasVid;
 uniform float uVidAspect;
+uniform sampler2D uGuest;
+uniform vec4 uGuestCrop;
+uniform float uGuestK;
+uniform float uPlain;
 varying vec2 vUv;
 varying float vHaze;
 varying float vK;
@@ -583,12 +617,21 @@ vec3 screen(vec2 uv) {
 }
 
 void main() {
-  vec3 c = screen(vUv * uCrop.xy + uCrop.zw) * 0.96 + 0.015;
+  vec3 own = screen(vUv * uCrop.xy + uCrop.zw);
+  if (uGuestK > 0.0) {
+    // the picture it came in with, until the film itself has taken over; past its edge there is only its glow
+    vec2 g = (vec2(vUv.x, 1.0 - vUv.y) - uGuestCrop.xy) / uGuestCrop.zw;
+    vec2 past = max(max(-g, g - 1.0), 0.0) * uGuestCrop.zw;
+    vec3 guest = texture2D(uGuest, vec2(clamp(g.x, 0.0, 1.0), 1.0 - clamp(g.y, 0.0, 1.0))).rgb;
+    own = mix(own, guest * mix(1.0, 0.25, smoothstep(0.0, 0.1, max(past.x, past.y))), uGuestK);
+  }
+  vec3 c = own * 0.96 + 0.015;
   vec2 e = min(vUv, 1.0 - vUv) * uSize;
   float edge = min(e.x, e.y);
   c *= 0.9 + 0.1 * smoothstep(0.0, 0.35, edge);
   c = mix(c, uTint, (1.0 - smoothstep(0.0, 0.012, edge)) * (0.35 + uHover * 0.65));
   c += uHover * 0.06;
+  c = mix(c, own, uPlain);
   c = mix(uOff, c, uOn);
   // screens are solid, so the grid never shows through: away from you they only get darker
   float light = uFocus * vHaze * (1.0 - uDim);
@@ -680,6 +723,9 @@ type Api = {
   wake: () => void;
   /** Off into the dark, to come out somewhere else. */
   rush: () => void;
+  /** Lifts the film in front of you off the wall until it fills the window. */
+  raise: () => void;
+  cue: (carry: Carry) => void;
 };
 
 // where an opened film sits: centre in clip space (x, y), then the share of width and height it may use
@@ -768,6 +814,11 @@ function GalleryCorridor({
   onOpenChange,
   hold = false,
   switching = false,
+  carry = null,
+  onCarried,
+  onSettled,
+  lifting = null,
+  onLifted,
   className,
   ...props
 }: GalleryCorridorProps) {
@@ -776,8 +827,8 @@ function GalleryCorridor({
   const api = useRef<Api | null>(null);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
-  const given = useRef({ palette, start, onIndex, hold });
-  given.current = { palette, start, onIndex, hold };
+  const given = useRef({ palette, start, onIndex, hold, carry, onCarried, onSettled, lifting, onLifted });
+  given.current = { palette, start, onIndex, hold, carry, onCarried, onSettled, lifting, onLifted };
   // These outlive a change of items, so that one corridor can follow another without a stutter.
   const kept = useRef<{ renderer: WebGLRenderer; outside: ReturnType<typeof buildOutside> } | null>(null);
   const retired = useRef<(() => void) | null>(null);
@@ -891,6 +942,10 @@ function GalleryCorridor({
             uFlatX: { value: new Vector3(1, 0, 0) },
             uFlatY: { value: new Vector3(0, 1, 0) },
             uK: { value: 0 },
+            uGuest: { value: blank },
+            uGuestCrop: { value: new Vector4(0, 0, 1, 1) },
+            uGuestK: { value: 0 },
+            uPlain: { value: 0 },
           },
         }),
       );
@@ -1038,6 +1093,8 @@ function GalleryCorridor({
     let endedAt = -1;
     let past = 0;
     let pastTimer = 0;
+    // the film that is coming down onto the wall or lifting off it: `k` is 1 while it fills the window
+    const lift = { index: -1, k: 0, dir: 0, guest: 0, texture: null as Texture | null, told: false, arrived: false, held: false };
     const pointer = new Vector2();
     const look = new Vector2();
     const bx = new Vector3();
@@ -1053,6 +1110,8 @@ function GalleryCorridor({
       if (i === target) return smooth(clamp((trip.k - 0.6) / 0.35, 0, 1));
       return i === trip.from ? trip.was * (1 - smooth(clamp(trip.k / 0.25, 0, 1))) : 0;
     };
+    let lastView: Part = [0, 0, 1, 1];
+    const within = (a: Part, b: Part): Part => [a[0] + b[0] * a[2], a[1] + b[1] * a[3], b[2] * a[2], b[3] * a[3]];
     const ZERO = new Vector2();
     // A jump further than the next film. It runs straight down the corridor, eyes ahead, and only the
     // film it is going to gets a look. `speed` is what the walk was doing when it was asked for.
@@ -1154,9 +1213,37 @@ function GalleryCorridor({
     };
     const wake = () => {
       time = 0;
+      lift.held = false;
+      const c = given.current.carry;
+      if (c && !motionQuery.matches) {
+        p = target = settled = c.index;
+        trip = null;
+        flow = speed = 0;
+        // the one it comes down to is lit already; the others flicker on as the corridor opens up
+        for (const pc of all) pc.onAt = pc.still < 0 && pc.index === c.index ? -99 : -1;
+        pieces[c.index].onAt = 0;
+        lift.texture?.dispose();
+        lift.texture = c.source instanceof HTMLVideoElement ? new VideoTexture(c.source) : new Texture(c.source);
+        lift.texture.minFilter = LinearFilter;
+        lift.texture.generateMipmaps = false;
+        lift.texture.needsUpdate = true;
+        Object.assign(lift, { index: c.index, k: 1, dir: 0, guest: 1, told: false, arrived: true });
+      } else Object.assign(lift, { k: 0, dir: 0, guest: 0 });
       run();
     };
-    api.current = { go: (i) => openIdx === null && exitT < 0 && go(i, true), open, wake, rush: () => leave(true) };
+    const raise = () => {
+      // from wherever it is, if it was still on its way down
+      if (lift.k === 0) lift.index = trip ? target : clamp(Math.round(p), 0, n - 1);
+      lift.dir = 1;
+      lift.told = false;
+      // its picture stands still from here on, so none of its own cuts can fall into the move
+      lift.held = true;
+      if (openIdx !== null) open(null);
+      setHover(-1);
+    };
+    const cue = (c: Carry) => media[c.index]?.cue(c.at(c.due).time);
+    api.current = { go: (i) => openIdx === null && exitT < 0 && go(i, true), open, wake, rush: () => leave(true), raise, cue };
+    if (given.current.carry) cue(given.current.carry);
 
     const setHover = (i: number) => {
       if (i === hoverIdx) return;
@@ -1235,8 +1322,18 @@ function GalleryCorridor({
         passing = false;
         exitRef.current?.();
       }
-      const intro = still ? 1 : clamp(time / INTRO, 0, 1);
-      const reveal = still ? 999 : 1 + Math.pow(exited ? clamp(1 - post / 1.3, 0, 1) : intro, 2.2) * 150;
+      if (lift.dir) {
+        lift.k = clamp(lift.k + (lift.dir * dt) / (lift.dir > 0 ? LIFT : SETTLE), 0, 1);
+        if (lift.k === 0) {
+          lift.dir = 0;
+          given.current.onSettled?.();
+        }
+      }
+      const up = easeInOut(lift.k);
+      // with a film in hand you are there from the start, and the corridor opens up behind it
+      const intro = still || lift.arrived ? 1 : clamp(time / INTRO, 0, 1);
+      const grown = lift.arrived ? clamp((time - 0.15) / 1.5, 0, 1) : intro;
+      const reveal = still ? 999 : 1 + Math.pow(exited ? clamp(1 - post / 1.3, 0, 1) : grown, 2.2) * 150;
       if (openDir) {
         openT = clamp(openT + (openDir * dt) / OPEN, 0, 1);
         if (openT === 0 || openT === 1) openDir = 0;
@@ -1267,7 +1364,7 @@ function GalleryCorridor({
       const portrait = w / h < 0.85;
       look.lerp(still ? ZERO : pointer, 1 - Math.exp(-dt * 3));
       // the view pans from one screen to the next in a single slow sweep, opening up to the corridor halfway
-      const turned = still ? 1 : easeInOut(clamp((time - TURN.from) / TURN.for, 0, 1));
+      const turned = still || lift.arrived ? 1 : easeInOut(clamp((time - TURN.from) / TURN.for, 0, 1));
       const attend = (1 - smooth(clamp(warp * 2.5, 0, 1))) * turned;
       const sweep = frac * frac * frac * (frac * (frac * 6 - 15) + 10);
       let open = Math.sin(Math.PI * frac) ** 2 * 0.7;
@@ -1315,7 +1412,8 @@ function GalleryCorridor({
         pc.on = Math.min(1, flicker(pc, pc.index * 13 + (pc.still + 1) * 17));
         pc.hover += ((hoverIdx === pc.index && openIdx === null ? 1 : 0) - pc.hover) * (1 - Math.exp(-dt * 10));
         const isOpen = pc.still < 0 && pc.index === shown && openT > 0;
-        if (isOpen) {
+        const lifted = pc.still < 0 && pc.index === lift.index && lift.k > 0;
+        if (isOpen || lifted) {
           const { iw, ih } = pc.place;
           const [sx, sy, fw, fh] = slotFor(portrait, iw / ih);
           const dist = Math.max(ih / (2 * tan * fh), iw / (2 * tan * camera.aspect * fw));
@@ -1327,8 +1425,34 @@ function GalleryCorridor({
           // held square to the camera, so the player laid over it lines up exactly
           u.uFlatX.value.copy(bx);
           u.uFlatY.value.copy(by);
+          const own = media[pc.index].source();
+          const guest = lift.guest > 0 ? given.current.carry : null;
+          const view = lifted ? (guest ? within(guest.at().crop, guest.window) : given.current.lifting?.(pc.index)) ?? lastView : null;
+          if (view && (own || guest)) {
+            lastView = view;
+            // held so that this part of it fills the window to the edges
+            const far = camera.position.distanceTo(pc.center);
+            const [vw, vh] = [2 * far * tan * camera.aspect, 2 * far * tan];
+            const [wide, high] = [vw / view[2], vh / view[3]];
+            // an open one is on its way from where it was held
+            const share = isOpen ? up : 1;
+            tmp.copy(camera.position)
+              .addScaledVector(bz, -far)
+              .addScaledVector(bx, (0.5 - view[0] - view[2] / 2) * wide)
+              .addScaledVector(by, (view[1] + view[3] / 2 - 0.5) * high);
+            u.uFlatO.value.lerp(tmp, share);
+            u.uFlatX.value.multiplyScalar(1 + (wide / iw - 1) * share);
+            u.uFlatY.value.multiplyScalar(1 + (high / ih - 1) * share);
+          }
         }
-        u.uK.value = isOpen ? ob : 0;
+        u.uK.value = 1 - (1 - (isOpen ? ob : 0)) * (1 - (lifted ? up : 0));
+        u.uPlain.value = lifted ? smooth(up) : 0;
+        u.uGuestK.value = lifted || lift.index === pc.index ? lift.guest : 0;
+        if (u.uGuestK.value > 0 && pc.still < 0 && given.current.carry) {
+          u.uGuest.value = lift.texture;
+          u.uGuestCrop.value.fromArray(given.current.carry.at().crop);
+        }
+        if (pc.still >= 0) u.uGuestK.value = 0;
         u.uOn.value = Math.max(pc.on, u.uK.value);
         u.uHover.value = pc.hover;
         u.uTime.value = artTime + pc.index * 7.3;
@@ -1338,15 +1462,15 @@ function GalleryCorridor({
         u.uCamT.value = camT;
         u.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
         u.uShow.value = 1 - smooth(clamp(warp * 4, 0, 1));
-        u.uDim.value = isOpen ? 0 : ob * (dimK + 0.08);
+        u.uDim.value = isOpen || lifted ? 0 : ob * (dimK + 0.08);
         const frame = (pc.still < 0 ? media[pc.index] : frames[pc.index][pc.still]).current();
         u.uHasVid.value = frame ? 1 : 0;
         if (frame) {
           u.uVid.value = frame.texture;
           u.uVidAspect.value = frame.aspect;
         }
-        pc.mesh.renderOrder = isOpen ? 2 : 0;
-        pc.mesh.material.depthTest = !isOpen;
+        pc.mesh.renderOrder = isOpen || lifted ? 2 : 0;
+        pc.mesh.material.depthTest = !(isOpen || lifted);
         if (pc.still < 0 && k < LIGHTS) {
           tu.uLP.value[k].copy(pc.center);
           const glow = focus * pc.on * (1 - (isOpen ? ob : 0)) * (0.8 + pc.hover * 0.6) * (dark ? 1 : 0.9);
@@ -1356,7 +1480,7 @@ function GalleryCorridor({
       titles.forEach((mesh, i) => {
         const u = mesh.material.uniforms;
         // like its film, a title waits dimly on the wall until you get there
-        u.uShow.value = (0.16 + 0.84 * focusOf(i)) * clamp(pieces[i].on * 2, 0, 1) * (1 - ob) * (1 - smooth(clamp(warp * 4, 0, 1)));
+        u.uShow.value = (0.16 + 0.84 * focusOf(i)) * clamp(pieces[i].on * 2, 0, 1) * (1 - ob) * (1 - smooth(clamp(lift.k * 1.6, 0, 1))) * (1 - smooth(clamp(warp * 4, 0, 1)));
         u.uCamT.value = camT;
         u.uWarp.value = smooth(clamp(warp * 2.2, 0, 1));
       });
@@ -1383,10 +1507,34 @@ function GalleryCorridor({
       outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * clamp(1 - post, 0, 1);
       // only the screen beside you plays; an opened film plays in the player instead
       media.forEach((m, i) => {
-        if (openIdx === null && Math.abs(i - p) < 0.7 && !still && exitT < 0 && !given.current.hold) m.play();
+        if (openIdx === null && Math.abs(i - p) < 0.7 && !still && exitT < 0 && !given.current.hold && !lift.held) m.play();
         else m.pause();
       });
+      // the film itself takes over from the picture it came in with, at the same moment and the same pace
+      const c = given.current.carry;
+      if (lift.guest > 0 && c) {
+        const own = media[lift.index];
+        const now = c.at();
+        // a film that comes late takes over wherever it is, once it is on the wall
+        if (lift.guest < 1 || own.isAt(now.time) || (lift.k === 0 && own.ready())) lift.guest = Math.max(0, lift.guest - dt / 0.35);
+        own.rate(lift.guest > 0 ? clamp(now.speed, 0.1, 1) : 1);
+        if (lift.guest === 0) {
+          lift.texture?.dispose();
+          lift.texture = null;
+        }
+      }
       draw(null);
+      if (lift.k === 1 && !lift.told) {
+        lift.told = true;
+        if (lift.dir > 0) {
+          lift.dir = 0;
+          const source = media[lift.index].source();
+          given.current.onLifted?.(lift.index, lift.guest > 0.5 && c ? c.source : source);
+        } else {
+          lift.dir = -1;
+          given.current.onCarried?.();
+        }
+      }
       retired.current?.();
       retired.current = null;
     };
@@ -1567,6 +1715,7 @@ function GalleryCorridor({
         for (const m of titles) m.material.uniforms.uText.value.dispose();
         for (const m of [...media, ...frames.flat()]) m.dispose();
         blank.dispose();
+        lift.texture?.dispose();
         for (const snap of snaps) snap.dispose();
         for (const m of [tunnel, fadeQuad, ...titles, ...all.map((pc) => pc.mesh)]) {
           m.geometry.dispose();
@@ -1604,6 +1753,12 @@ function GalleryCorridor({
   useEffect(() => {
     if (switching) api.current?.rush();
   }, [switching]);
+  useEffect(() => {
+    if (carry) api.current?.cue(carry);
+  }, [carry]);
+  useEffect(() => {
+    if (lifting) api.current?.raise();
+  }, [lifting]);
 
   const shown = opened ?? active;
   const item = items[shown];

@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- Dev server only: http://localhost:5173/dev/plates.html
+     Walks through every window shape, every wander of the view and every step of every push-in, and
+     reports how much of the room they see, measured from the chair as tangents: what the finished picture has to cover. -->
+<base href="/" /><meta charset="utf-8" /><title>Coverage</title><pre id="out"></pre>
+<script type="module">
+  import * as THREE from "three";
+  import { deskCamera, layout } from "/src/components/desk/layout.ts";
+  import { createStage, poseAt } from "/src/components/desk/stage.ts";
+  import { createGlow, createWorld } from "/src/components/desk/world.ts";
+  const plate = (() => { const c = new THREE.PerspectiveCamera(); c.position.set(...layout.camera.position); c.rotation.x = -layout.camera.pitchDownDeg * Math.PI / 180; c.updateMatrixWorld(); return c; })();
+  const cam = new THREE.PerspectiveCamera(), ray = new THREE.Raycaster(), worlds = {};
+  const words = { width: 173, height: 54 };
+  const border = []; for (let i = -1; i <= 1.0001; i += 0.125) border.push([i, -1], [i, 1], [-1, i], [1, i]);
+  const measure = (w, h, push) => {
+    const form = w < h ? "phone" : "desktop";
+    const scene = (worlds[form] ??= (() => { const s = createWorld(form, createGlow()); s.updateMatrixWorld(true); return s; })());
+    const big = scene.children.filter((o) => ["room", "table"].includes(o.name));
+    const rest = deskCamera(w, h, words), r = { side: 0, up: 0, down: 0, miss: 0, behind: 0 };
+    const see = (drift, to, k) => {
+      poseAt(cam, rest, drift, to, k, w, h);
+      for (const [x, y] of border) {
+        ray.setFromCamera(new THREE.Vector2(x, y), cam);
+        // from the chair's side of the room, things only stand in front of these three
+        const hit = ray.intersectObjects(big, false)[0];
+        if (!hit) { r.miss++; continue; }
+        const p = hit.point.applyMatrix4(plate.matrixWorldInverse);
+        if (p.z > -0.05) { r.behind++; continue; }
+        r.side = Math.max(r.side, Math.abs(p.x / p.z)); r.up = Math.max(r.up, -p.y / p.z); r.down = Math.max(r.down, p.y / p.z);
+      }
+    };
+    if (!push) for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) see({ x, y }, "", 0);
+    else for (const to of Object.keys(layout.monitors)) for (const x of [-1, 1]) for (let k = 0.05; k < 0.96; k += 0.1) see({ x, y: x }, to, k);
+    return r;
+  };
+  const inPlate = (w, h, r) => { const p = layout.plate[w < h ? "phone" : "desktop"]; return r.side <= p.halfWidth && r.up <= p.up && r.down <= p.down; };
+  window.measure = (list, push) => list.map(([w, h]) => { const r = measure(w, h, push); return `${w}x${h}`.padEnd(10) + ` side ${r.side.toFixed(3)} up ${r.up.toFixed(3)} down ${r.down.toFixed(3)}${push ? "" : inPlate(w, h, r) ? "  all in the plate" : "  plate + surround"}${r.miss ? " MISSES " + r.miss : ""}${r.behind ? " behind " + r.behind : ""}`; }).join("\n");
+
+  /** The picture for browsers without 3D, drawn by the site itself until there is a finished one. */
+  window.still = async (form, width) => {
+    const box = Object.assign(document.createElement("div"), { style: "width:10px" }); document.body.append(box);
+    const stage = createStage(box, { calm: true, onView() {} }); stage.resize(...(form === "phone" ? [390, 844] : [1440, 810]), words); stage.run(true);
+    await stage.loaded(); await new Promise((r) => setTimeout(r, 2500)); stage.run(false);
+    const p = layout.plate.still[form], near = 0.02, height = Math.round((width * (p.up + p.down)) / 2 / p.halfWidth);
+    const c = new THREE.PerspectiveCamera(); c.position.copy(plate.position); c.quaternion.copy(plate.quaternion); c.updateMatrixWorld();
+    c.projectionMatrix.makePerspective(-p.halfWidth * near, p.halfWidth * near, p.up * near, -p.down * near, near, 30); c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+    stage.renderer.setPixelRatio(1); stage.renderer.setSize(width, height); stage.renderer.clear(); stage.renderer.render(stage.world, c);
+    const url = stage.renderer.domElement.toDataURL("image/jpeg", 0.8); stage.dispose(); return url;
+  };
+  window.done = true;
+</script>

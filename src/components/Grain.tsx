@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 /** One layer of film grain over everything: light and dark specks, so it shows on black and on footage. */
-export function Grain() {
+export function Grain({ away = false }: { away?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const c = document.createElement("canvas");
@@ -17,5 +17,5 @@ export function Grain() {
     g.putImageData(tile, 0, 0);
     ref.current!.style.backgroundImage = `url(${c.toDataURL()})`;
   }, []);
-  return <div ref={ref} aria-hidden="true" className="grain" />;
+  return <div ref={ref} aria-hidden="true" className={away ? "grain grain-away" : "grain"} />;
 }
