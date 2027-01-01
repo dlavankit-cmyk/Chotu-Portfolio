@@ -2,6 +2,8 @@
   // Cloudflare: build the site, then serve dist/ as it is. There is no server code.
   "name": "bhavyadariwal",
   "compatibility_date": "2026-12-01",
-  "build": { "command": "npm run build" },
+  // Only main goes out. On any other branch Cloudflare's build stops here, so nothing is uploaded.
+  // (WORKERS_CI_BRANCH is set by Cloudflare; on your own computer it is empty and this just builds.)
+  "build": { "command": "test \"${WORKERS_CI_BRANCH:-main}\" = main && npm run build" },
   "assets": { "directory": "./dist" }
 }
