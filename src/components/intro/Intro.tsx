@@ -3,7 +3,6 @@ import { useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { intro } from "@/content/intro";
 import { createPortals } from "./portals";
-import { ButtonLabel } from "./ButtonLabel";
 import type { Tunnel } from "@/content/tunnels";
 import type { DoorRect } from "./Doorway";
 
@@ -16,22 +15,25 @@ type Props = {
   /** The light is on and the choice is open. `flat` when there is no WebGL to draw the doorways with. */
   onReady: (flat: boolean) => void;
   /** With a rect, the button is to open as a doorway; with none, the way in is through the one that is lit. */
-  onEnter: (rect: DoorRect | null) => void;
+  onEnter: (rect: DoorRect | null, i: number) => void;
   /** The doorway as it comes closer: its outline on the screen, and how far the corridor has come up in it. */
   onDive: (outline: string, shown: number) => void;
   onThrough: () => void;
 };
 
 // One shape carries the whole opening. A record light bounces up while the greeting rises, lands and
-// bursts into a frame running his photos. The frame narrows into a doorway standing in the dark. As you
-// walk up to it a light comes on far above, falls, strikes the floor, and shows that there are more.
+// bursts into a frame running his photos. The frame folds back into the light, which crouches and jumps
+// clean off the top of the screen. From up there it comes on again as a lamp, and its light falls on
+// the doorways that have been standing in the dark below.
 const HIT = 0.85; // the light lands and becomes the frame
-const SHUT = 2.5; // the frame starts to narrow
-const STAND = SHUT + 0.55; // it is a doorway
-const LAMP = SHUT + 1.25; // the light is switched on
-const LAND = LAMP + 0.5; // and reaches the floor
-const WORDS = LAND + 0.45; // the lines and the button follow
-const END = LAND + 1.6;
+const SHUT = 2.45; // the frame starts to fold up
+const DOWN = SHUT + 0.42; // it is the record light again
+const JUMP = DOWN + 0.16; // it has crouched, and goes
+const AWAY = JUMP + 0.5; // it is out of sight
+const LAMP = AWAY + 0.12; // the lamp is on
+const LAND = LAMP + 0.62; // and its light reaches the floor
+const WORDS = LAND + 0.45; // the lines follow
+const END = LAND + 1.8;
 /** From the click until you are through the doorway. */
 const ENTER = 1.9;
 
@@ -45,6 +47,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const out = (x: number) => 1 - (1 - x) ** 3;
 const outHard = (x: number) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
 const inOut = (x: number) => x * x * (3 - 2 * x);
+/** Quick away, long to come to rest. */
+const settle = (x: number) => 1 - (1 - x) ** 3 * (1 + 3 * x);
 /** Leaves at 1, swings past 0 and settles on it. */
 const wobble = (x: number, speed = 13, damp = 6) => (x < 0 ? 0 : Math.exp(-damp * x) * Math.cos(speed * x));
 
@@ -101,6 +105,7 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
     const draw = (t: number, dt: number) => {
       // the shape: light, then frame
       let x = 0;
+      let tilt = 0;
       let w: number, h: number, r: number, y: number;
       if (t < HIT) {
         const u = (t / HIT) * 2 - 1; // hangs at the top, quick at both ends
@@ -110,33 +115,42 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
         w = d * (1 - 0.18 * rush);
         h = d * (1 + 0.4 * rush);
         r = d;
-      } else if (t < SHUT) {
+      } else if (t < SHUT || !scene) {
         const k = outHard(seg(t, HIT, HIT + 0.55));
         w = mix(DOT, FRAME.w, k);
         h = mix(DOT, FRAME.h, outHard(seg(t, HIT, HIT + 0.3)));
         r = 12;
         y = FRAME.y * k;
       } else {
-        // it takes on the outline of the doorway behind it, wherever that is by now
-        const k = inOut(seg(t, SHUT, STAND));
-        const [p, , q] = scene?.corners(live.current.picked) ?? [{ x: 0, y: 0 }, null, { x: 0, y: 0 }];
-        w = scene ? mix(FRAME.w, q!.x - p!.x, k) : FRAME.w;
-        h = scene ? mix(FRAME.h, q!.y - p!.y, k) : FRAME.h;
-        r = mix(12, 0, k);
-        y = scene ? mix(FRAME.y, (p!.y + q!.y) / 2 - window.innerHeight / 2, k) : FRAME.y;
-        x = scene ? mix(0, (p!.x + q!.x) / 2 - window.innerWidth / 2, k) : 0;
+        // everything it did to open, backwards
+        const k = inOut(seg(t, SHUT, DOWN));
+        w = mix(FRAME.w, DOT, k);
+        h = mix(FRAME.h, DOT, inOut(seg(t, SHUT + 0.06, DOWN)));
+        r = mix(12, DOT, k);
+        y = FRAME.y * (1 - k);
+        // down on its heels, then up, losing a little speed to gravity on the way
+        const crouch = Math.sin(Math.PI * seg(t, DOWN - 0.04, JUMP + 0.03));
+        const u = seg(t, JUMP, AWAY);
+        const gone = u * (1.45 - 0.45 * u);
+        const stretch = u > 0 ? 0.9 * (1 - u * 0.35) : 0;
+        w *= 1 + 0.3 * crouch - 0.28 * stretch;
+        h *= 1 - 0.32 * crouch + 0.8 * stretch;
+        const lamp = scene?.lamp() ?? { x: window.innerWidth / 2, y: 0 };
+        x = (Math.max(window.innerWidth * 0.06, lamp.x) - window.innerWidth / 2) * gone;
+        y += 5 * crouch - (window.innerHeight / 2 + 60) * gone;
+        tilt = u > 0 ? Math.atan2(x, window.innerHeight / 2 + 60) : 0;
       }
       body.style.width = `${w}px`;
       body.style.height = `${h}px`;
       body.style.borderRadius = `${r}px`;
-      body.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
-      body.style.opacity = String(scene ? 1 - inOut(seg(t, SHUT + 0.25, STAND + 0.1)) : 1);
+      body.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) rotate(${tilt}rad)`;
+      body.style.visibility = t < AWAY || !scene ? "visible" : "hidden";
 
       // the red shrinks back to a record light in the corner
-      const shrink = outHard(seg(t, HIT + 0.02, HIT + 0.5));
+      const shrink = t < SHUT || !scene ? outHard(seg(t, HIT + 0.02, HIT + 0.5)) : 1 - inOut(seg(t, SHUT, DOWN - 0.06));
       const cx = mix(w / 2, w - 14, shrink);
       const cy = mix(h / 2, 14, shrink);
-      rec.style.clipPath = t < HIT ? "none" : `circle(${mix(110, 4, shrink) * (1 - inOut(seg(t, SHUT, SHUT + 0.2)))}px at ${cx}px ${cy}px)`;
+      rec.style.clipPath = t < HIT || (scene && t > DOWN) ? "none" : `circle(${mix(110, 4, shrink)}px at ${cx}px ${cy}px)`;
 
       // shots cut past, each one sliding in
       const beat = (t - HIT - 0.3) / 0.25;
@@ -157,7 +171,8 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
       words.forEach((c, i) => (c.style.opacity = String(inOut(seg(t, WORDS + i * 0.12, WORDS + i * 0.12 + 0.45)))));
 
       if (t < SHUT || !scene) return;
-      stage.style.opacity = String(inOut(seg(t, SHUT + 0.1, STAND)));
+      // the night comes up once the photo has gone from it
+      stage.style.opacity = String(inOut(seg(t, DOWN - 0.1, AWAY)));
       const ease = 1 - Math.exp(-dt * 3);
       look.x += (pointer.x - look.x) * ease;
       look.y += (pointer.y - look.y) * ease;
@@ -165,7 +180,7 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
       const enter = dive < 0 ? 0 : k ** 1.5 * (1.5 - 0.5 * k);
       // light has weight here: it starts slowly and lands at full speed
       const drop = seg(t, LAMP, LAND);
-      scene.draw({ dt, near: inOut(seg(t, SHUT + 0.2, LAND + 0.5)), fall: drop ** 1.8 * (t < LAND ? 0.72 : mix(0.72, 1, seg(t, LAND, LAND + 0.2))), landed: t - LAND, enter, look });
+      scene.draw({ dt, near: settle(seg(t, DOWN - 0.1, LAND + 0.9)), fall: drop ** 1.7 * mix(0.75, 1, seg(t, LAND - 0.1, LAND + 0.5)), landed: t - LAND, enter, look });
       gates.forEach((gate, i) => {
         const c = scene!.corners(i);
         const f = scene!.foot(i);
@@ -192,12 +207,12 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
     let gone = false;
     const resize = () => scene?.resize(window.innerWidth, window.innerHeight, foot.getBoundingClientRect().top - (window.innerHeight < 440 ? 44 : 58));
     try {
-      const made = createPortals(stage, tunnels.map((it) => ({ palette: it.palette, item: it.items[0] })));
+      const made = createPortals(stage, tunnels.map((it) => it.palette));
       scene = made;
       resize();
-      made.pick(live.current.picked, !!reduced);
+      made.pick(live.current.picked);
       show.current = (i) => {
-        made.pick(i, !!reduced);
+        made.pick(i);
         if (reduced) draw(END, 0);
       };
       // drawn once out of sight, so the first real frame does not stutter
@@ -256,9 +271,7 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
         if (!gone) raf = requestAnimationFrame(tick);
       });
     }
-    const late = reduced ? [400, 1200, 3000].map((ms) => window.setTimeout(() => draw(END, 0), ms)) : [];
     return () => {
-      late.forEach(clearTimeout);
       gone = true;
       cancelAnimationFrame(raf);
       scene?.dispose();
@@ -269,19 +282,47 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
     };
   }, [reduced]);
 
-  const enter = (e: React.MouseEvent<HTMLElement>) => {
+  const enter = (i: number, el: HTMLElement) => {
     if (into.current()) {
       setDiving(true);
-      return onEnter(null);
+      return onEnter(null, i);
     }
-    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-    onEnter({ left, top, width, height });
+    const { left, top, width, height } = el.getBoundingClientRect();
+    onEnter({ left, top, width, height }, i);
   };
-  /** What last touched a doorway. A finger has no hover, so its first tap moves the light and the next one goes in. */
-  const by = useRef("mouse");
+  /** A doorway that was tapped out of the dark is given its light before you go in. */
+  const soon = useRef(0);
+  useEffect(() => () => clearTimeout(soon.current), []);
+  const choose = (i: number, el: HTMLElement) => {
+    clearTimeout(soon.current);
+    if (i === picked || reduced) {
+      onPick(i);
+      return enter(i, el);
+    }
+    onPick(i);
+    soon.current = window.setTimeout(() => enter(i, el), 520);
+  };
+  // a finger has no hover: sliding it along the doorways takes the light with it
+  const slid = useRef({ x: 0, on: false });
+  const slide = (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" || !done || leaving) return;
+    if (!slid.current.on && Math.abs(e.clientX - slid.current.x) < 14) return;
+    slid.current.on = true;
+    clearTimeout(soon.current);
+    const far = [...root.current!.querySelectorAll(".gate")].map((gate) => {
+      const { left, width } = gate.getBoundingClientRect();
+      return Math.abs(left + width / 2 - e.clientX);
+    });
+    if (far.length) onPick(far.indexOf(Math.min(...far)));
+  };
 
   return (
-    <div ref={root} className={cn("intro", leaving && (diving ? "intro-diving" : "intro-leaving"))}>
+    <div
+      ref={root}
+      className={cn("intro", leaving && (diving ? "intro-diving" : "intro-leaving"))}
+      onPointerDown={(e) => (slid.current = { x: e.clientX, on: false })}
+      onPointerMove={slide}
+    >
       <h1 className="sr-only">{`${intro.hello} ${intro.name}, ${intro.lines.join(" ")}`}</h1>
 
       <canvas data-part="stage" aria-hidden="true" className="absolute inset-0 size-full opacity-0" />
@@ -318,14 +359,9 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
               className="gate"
               aria-label={[tunnel.name, ...tunnel.with].join(", ")}
               aria-current={i === picked ? "true" : undefined}
-              onPointerDown={(e) => (by.current = e.pointerType)}
               onPointerEnter={(e) => e.pointerType === "mouse" && !leaving && onPick(i)}
               onFocus={(e) => e.currentTarget.matches(":focus-visible") && !leaving && onPick(i)}
-              onClick={(e) => {
-                const tap = e.detail > 0 && by.current !== "mouse";
-                if (i !== picked) onPick(i);
-                if (i === picked || !tap) enter(e);
-              }}
+              onClick={(e) => !slid.current.on && choose(i, e.currentTarget)}
             >
               <span>{tunnel.name}</span>
             </button>
@@ -340,11 +376,14 @@ export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDi
         <p data-part="word" className="intro-line opacity-0">
           {intro.lines.join(" ")}
         </p>
-        <div data-part="word" className="opacity-0" style={{ visibility: done ? "visible" : "hidden" }}>
-          <button type="button" aria-label={intro.button} className="door-button" onClick={enter}>
-            <ButtonLabel text={intro.button} />
-          </button>
-        </div>
+        {/* said one way to a mouse and another to a finger */}
+        <p data-part="word" className={cn("intro-hint opacity-0", flat && "hidden")}>
+          {(["mouse", "finger"] as const).map((by) => (
+            <span key={by} className={by}>
+              {intro.hint[by]}
+            </span>
+          ))}
+        </p>
       </div>
     </div>
   );

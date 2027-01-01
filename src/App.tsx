@@ -7,7 +7,6 @@ import { ExitDoor } from "@/components/intro/ExitDoor";
 import { Grain } from "@/components/Grain";
 import { Picker } from "@/components/Picker";
 import { EndPage } from "@/components/end/EndPage";
-import { intro } from "@/content/intro";
 import { tunnels } from "@/content/tunnels";
 
 const BACK = "Back to the corridor";
@@ -33,7 +32,7 @@ export default function App() {
   const [goal, setGoal] = useState<number | null>(null);
   const [watching, setWatching] = useState(false);
   const [door, setDoor] = useState<DoorRect | null>(null);
-  const [label, setLabel] = useState(intro.button);
+  const [label, setLabel] = useState(BACK);
   const wrap = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   /** How far you got in each tunnel, to find your place again. */
@@ -56,16 +55,21 @@ export default function App() {
     }
   };
 
-  const enter = (rect: DoorRect | null) => {
-    setTunnel(picked);
-    address(picked);
+  const enter = (rect: DoorRect | null, i: number) => {
+    setPicked(i);
+    setTunnel(i);
+    address(i);
+    setLabel(tunnels[i].name);
     setDoor(rect);
     if (rect) setAwake(true);
     setStage(rect ? "entering" : "diving");
   };
 
-  const pick = (i: number) => {
-    if (stage === "opening") return setPicked(i);
+  const pick = (i: number, word: HTMLElement) => {
+    if (stage === "opening") {
+      const { left, top, width, height } = word.getBoundingClientRect();
+      return enter({ left, top, width, height }, i);
+    }
     if (inside && goal === null && i !== tunnel) {
       address(i);
       return setGoal(i);

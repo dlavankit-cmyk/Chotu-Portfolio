@@ -10,7 +10,7 @@ type Props = {
   hidden: boolean;
   /** Given while pointing at a word is enough to choose it. */
   onHover?: (i: number) => void;
-  onPick: (i: number) => void;
+  onPick: (i: number, word: HTMLElement) => void;
   /** What lies beneath: a swipe or scroll that starts on the words belongs to it. */
   under?: () => Element | null | undefined;
 };
@@ -34,7 +34,7 @@ export function Picker({ tunnels, current, place, hidden, onHover, onPick, under
           type="button"
           aria-current={i === current ? "true" : undefined}
           onPointerEnter={(e) => e.pointerType === "mouse" && onHover?.(i)}
-          onClick={() => onPick(i)}
+          onClick={(e) => onPick(i, e.currentTarget)}
         >
           {tunnel.name}
           {i === current && <motion.i layoutId="tunnel" transition={{ duration: 0.45, ease: [0.3, 0.8, 0.2, 1] }} />}

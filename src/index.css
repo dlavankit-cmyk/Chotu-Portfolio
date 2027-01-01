@@ -38,6 +38,7 @@ body {
   inset: 0;
   z-index: 12;
   overflow: hidden;
+  touch-action: none;
 }
 
 .intro-at,
@@ -105,14 +106,31 @@ body {
   pointer-events: none;
 }
 
-.intro-foot button {
-  pointer-events: auto;
+.intro-line {
+  margin-bottom: 8px;
+  font-size: 22px;
+  line-height: 1.25;
 }
 
-.intro-line {
-  margin-bottom: 16px;
-  font-size: 20px;
-  line-height: 1.25;
+.intro-hint {
+  font-size: 15px;
+  font-weight: 300;
+}
+
+.intro-hint span {
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .intro-hint .finger {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .intro-hint .mouse {
+    display: none;
+  }
 }
 
 /* who he has worked with there */
