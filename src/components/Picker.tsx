@@ -5,7 +5,7 @@ import type { Tunnel } from "@/content/tunnels";
 type Props = {
   tunnels: Tunnel[];
   current: number;
-  /** "middle" under the camera, "foot" along the bottom, "away" out of sight. */
+  /** "middle" of the opening when there are no doorways, "foot" along the bottom, "away" out of sight. */
   place: "middle" | "foot" | "away";
   hidden: boolean;
   /** Given while pointing at a word is enough to choose it. */

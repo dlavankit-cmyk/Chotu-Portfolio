@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   BufferGeometry,
@@ -83,6 +83,8 @@ type Piece = {
 };
 
 const CELL = 3 / 7;
+/** Squares drawn to a cell, each way. Films keep to the cells, so their corners still sit on crossings. */
+const FINE = 2;
 const COLS = 11;
 const ROWS = 9;
 const TW = COLS * CELL;
@@ -97,6 +99,8 @@ const PACE = 2.2;
 const EYE = 0.12;
 const LIGHTS = 24;
 const INTRO = 2.3;
+/** You arrive looking straight down the middle. Once the corridor has opened you turn to the first film. */
+const TURN = { from: 1.75, for: 1.7 };
 /** Length of the rush past the last screen, in seconds. */
 const WARP = 3;
 /** The shorter one between two corridors. */
@@ -114,7 +118,7 @@ const STILLS = 0.95;
 const SIDES: Surface[] = ["right", "left", "left", "right", "left", "right", "right", "left", "right", "left"];
 const SHIFT = [0, 1, -1, 0, -1, 1, 0, 1, 0, -1];
 const THEMES = {
-  dark: { bg: "#000000", surf: "#030304", line: "#ffffff", lineA: 0.38, off: "#060607", dark: 1, dim: 0.72 },
+  dark: { bg: "#000000", surf: "#030304", line: "#ffffff", lineA: 0.28, off: "#060607", dark: 1, dim: 0.72 },
   light: { bg: "#ececea", surf: "#f4f4f2", line: "#161616", lineA: 0.34, off: "#e4e4e1", dark: 0, dim: 0.6 },
 };
 
@@ -360,7 +364,7 @@ float wander(float x) {
 float lineOf(float t) {
   float g = t / ${CELL.toFixed(2)};
   for (int i = 0; i < ${LIGHTS}; i++) g -= clamp((t - uBays[i].x) / uBays[i].y, 0.0, 1.0) * uBays[i].z;
-  return g;
+  return g * ${FINE.toFixed(1)};
 }
 // Lightning that keeps to the grid: each bolt runs down the corridor along one line, jumping sideways
 // at the crossings. Returns its white-hot core and the glow around it.
@@ -373,10 +377,10 @@ vec2 lightning(vec2 g, vec2 q, float from) {
     float b = float(i);
     float run = uCharge * (0.8 + 0.4 * hash(b + 0.5)) / 46.0 + b / 6.0;
     float seed = floor(run) * 7.0 + b * 31.0;
-    float home = 2.0 + floor(hash(seed) * 33.0);
+    float home = 2.0 + floor(hash(seed) * 72.0);
     // lined up with the camera, so the bolts come along as you walk
-    float behind = from - 3.0 + fract(run) * 46.0 - g.y;
-    float tail = step(0.0, behind) * exp(-behind * 0.2);
+    float behind = from - 6.0 + fract(run) * 92.0 - g.y;
+    float tail = step(0.0, behind) * exp(-behind * 0.1);
     if (tail < 0.01) continue;
     float here = home + floor(5.0 * wander(row * 0.55 + seed));
     float a = home + floor(5.0 * wander((ring - 1.0) * 0.55 + seed));
@@ -385,7 +389,7 @@ vec2 lightning(vec2 g, vec2 q, float from) {
     float onLine = 1.0 - step(0.5, abs(col - here));
     float flicker = 0.65 + 0.35 * hash(floor(uTime * 18.0) + b * 5.0 + row);
     float near = min(mix(9.0, q.x, onLine), mix(9.0, q.y, onRing));
-    lit += vec2(smoothstep(0.045, 0.0, near), exp(-near * 9.0)) * tail * flicker;
+    lit += vec2(smoothstep(0.08, 0.0, near), exp(-near * 6.0)) * tail * flicker;
   }
   return min(lit, vec2(1.0));
 }
@@ -401,7 +405,7 @@ void main() {
   vec2 oc = (uOpenRect.xy + uOpenRect.zw) * 0.5;
   vec2 d = vST - oc;
   vec2 st = oc + d * (1.0 - 0.5 * uOpenK * exp(-dot(d, d) / 5.0));
-  vec2 g = vec2(st.x / ${CELL.toFixed(2)}, lineOf(st.y));
+  vec2 g = vec2(st.x * ${FINE.toFixed(1)} / ${CELL.toFixed(2)}, lineOf(st.y));
   vec2 gx = dFdx(g);
   vec2 gy = dFdy(g);
   // cells crossed per screen pixel, measured the same at every angle
@@ -783,6 +787,8 @@ function GalleryCorridor({
   const [active, setActive] = useState(0);
   const [opened, setOpened] = useState<number | null>(null);
   const [hovering, setHovering] = useState(false);
+  /** The film under a thumb that is running along the index. */
+  const [scrub, setScrub] = useState<number | null>(null);
   const n = items.length;
 
   useEffect(() => {
@@ -1042,8 +1048,16 @@ function GalleryCorridor({
     const ahead = new Vector3();
     const side = new Vector3();
     // 1 for the screen you are at, 0 for any other; halfway between two, neither holds the view
-    const focusOf = (i: number) => smooth(clamp(1 - Math.abs(i - p) / 0.62, 0, 1));
+    const focusOf = (i: number) => {
+      if (!trip) return smooth(clamp(1 - Math.abs(i - p) / 0.62, 0, 1));
+      if (i === target) return smooth(clamp((trip.k - 0.6) / 0.35, 0, 1));
+      return i === trip.from ? trip.was * (1 - smooth(clamp(trip.k / 0.25, 0, 1))) : 0;
+    };
     const ZERO = new Vector2();
+    // A jump further than the next film. It runs straight down the corridor, eyes ahead, and only the
+    // film it is going to gets a look. `speed` is what the walk was doing when it was asked for.
+    let trip: { from: number; was: number; t: number; speed: number; look: Vector3; step: Vector2; k: number; time: number } | null = null;
+    const gone = { t: 0, speed: 0, look: new Vector3(0, 0, 1), step: new Vector2() };
 
     const snaps = [0, 1].map(() => new WebGLRenderTarget(1, 1, { samples: 4 }));
     const fadeQuad = new Mesh(
@@ -1111,11 +1125,20 @@ function GalleryCorridor({
       pastTimer = window.setTimeout(() => (past = 0), 600);
       if (past >= needed) leave();
     };
-    const go = (i: number) => {
-      settled = target = clamp(i, 0, n - 1);
+    const go = (i: number, jump = false) => {
+      const to = clamp(i, 0, n - 1);
+      if (to === settled) return;
+      const from = trip ? target : clamp(Math.round(p), 0, n - 1);
+      if (!motionQuery.matches && (trip || (jump && Math.abs(to - p) > 1.05))) {
+        const far = Math.abs(poses[to].t - gone.t) / (SPACING * CELL);
+        trip = { from, was: focusOf(from), t: gone.t, speed: gone.speed, look: gone.look.clone(), step: gone.step.clone(), k: 0, time: Math.min(3.4, 1.7 + far * 0.2) };
+        p = to;
+        speed = 0;
+      }
+      settled = target = to;
     };
     const open = (i: number | null) => {
-      if (i !== null) go(i);
+      if (i !== null) go(i, true);
       setOpened(i);
       setHover(-1);
       cut(() => {
@@ -1133,7 +1156,7 @@ function GalleryCorridor({
       time = 0;
       run();
     };
-    api.current = { go, open, wake, rush: () => leave(true) };
+    api.current = { go: (i) => openIdx === null && exitT < 0 && go(i, true), open, wake, rush: () => leave(true) };
 
     const setHover = (i: number) => {
       if (i === hoverIdx) return;
@@ -1187,14 +1210,15 @@ function GalleryCorridor({
         speed = (speed - PACE * pull) * fade;
         p = target + (off + pull) * fade;
       }
-      vel += ((p - prev) / Math.max(dt, 1e-4) - vel) * (1 - Math.exp(-dt * 6));
+      if (!trip) vel += ((p - prev) / Math.max(dt, 1e-4) - vel) * (1 - Math.exp(-dt * 6));
       const nearest = clamp(Math.round(p), 0, n - 1);
       if (nearest !== activeIdx) {
         setActive((activeIdx = nearest));
         given.current.onIndex?.(nearest);
       }
 
-      if (p > n - 1.05) {
+      if (trip && (trip.k += dt / trip.time) >= 1) trip = null;
+      if (p > n - 1.05 && !trip) {
         if (endedAt < 0) endedAt = time;
       } else endedAt = -1;
       if (exitT >= 0) {
@@ -1224,24 +1248,48 @@ function GalleryCorridor({
       const here = poses[from];
       const next = poses[Math.min(from + 1, n - 1)];
       const frac = clamp(p - from, 0, 1);
-      const camT = here.t + (next.t - here.t) * frac - (rushed ? (1 - intro) ** 3 * 22 : (1 - easeInOut(intro)) * 3.2) + Math.pow(warp, 2.6) * 120 + (1 - Math.exp(-post * 2.5)) * 18;
+      let walk = here.t + (next.t - here.t) * frac;
+      if (trip) {
+        // one curve from wherever you were, at the speed you had, to a standstill at the film
+        const k = trip.k;
+        const run = k * k * k * (k * (k * 6 - 15) + 10);
+        const carry = k - k * k * k * (k * (k * 3 - 8) + 6);
+        walk = trip.t + (poses[target].t - trip.t) * run + trip.speed * trip.time * carry;
+      }
+      if (dt > 0) {
+        gone.speed = (walk - gone.t) / dt;
+        if (trip) vel += (gone.speed / (SPACING * CELL) - vel) * (1 - Math.exp(-dt * 6));
+      }
+      gone.t = walk;
+      const camT = walk - (rushed ? (1 - intro) ** 3 * 22 : (1 - easeInOut(intro)) * 3.2) + Math.pow(warp, 2.6) * 120 + (1 - Math.exp(-post * 2.5)) * 18;
       const fr = frameAt(camT);
       camera.position.copy(fr.center).addScaledVector(fr.up, EYE);
       const portrait = w / h < 0.85;
       look.lerp(still ? ZERO : pointer, 1 - Math.exp(-dt * 3));
       // the view pans from one screen to the next in a single slow sweep, opening up to the corridor halfway
-      const attend = 1 - smooth(clamp(warp * 2.5, 0, 1));
+      const turned = still ? 1 : easeInOut(clamp((time - TURN.from) / TURN.for, 0, 1));
+      const attend = (1 - smooth(clamp(warp * 2.5, 0, 1))) * turned;
       const sweep = frac * frac * frac * (frac * (frac * 6 - 15) + 10);
-      const open = Math.sin(Math.PI * frac) ** 2;
-      spine(camT + 8, ahead).sub(camera.position).normalize();
+      let open = Math.sin(Math.PI * frac) ** 2 * 0.7;
       side.lerpVectors(here.look, next.look, sweep);
+      let stepX = here.step.x + (next.step.x - here.step.x) * sweep;
+      let stepY = here.step.y + (next.step.y - here.step.y) * sweep;
+      if (trip) {
+        const { look: to, step } = poses[target];
+        const away = trip.k < 0.45;
+        side.copy(away ? trip.look : to);
+        stepX = away ? trip.step.x : step.x;
+        stepY = away ? trip.step.y : step.y;
+        open = away ? smooth(clamp(trip.k / 0.3, 0, 1)) : 1 - smooth(clamp((trip.k - 0.55) / 0.45, 0, 1));
+      }
+      const ownStep = 1 - open * 0.7;
+      spine(camT + 8, ahead).sub(camera.position).normalize();
       gaze.crossVectors(fr.up, fr.right).multiplyScalar(side.z).addScaledVector(fr.right, side.x).addScaledVector(fr.up, side.y);
-      gaze.normalize().lerp(ahead, Math.max(open * 0.7, 1 - attend));
-      const stepK = attend * (1 - open * 0.5);
-      camera.position
-        .addScaledVector(fr.right, (here.step.x + (next.step.x - here.step.x) * sweep) * stepK)
-        .addScaledVector(fr.up, (here.step.y + (next.step.y - here.step.y) * sweep) * stepK);
-      gaze.normalize().multiplyScalar(8).add(camera.position);
+      gaze.normalize().lerp(ahead, Math.max(open, 1 - attend)).normalize();
+      gone.look.set(gaze.dot(fr.right), gaze.dot(fr.up), gaze.dot(tmp.crossVectors(fr.up, fr.right)));
+      gone.step.set(stepX * ownStep, stepY * ownStep);
+      camera.position.addScaledVector(fr.right, gone.step.x * attend).addScaledVector(fr.up, gone.step.y * attend);
+      gaze.multiplyScalar(8).add(camera.position);
       tmp.copy(gaze).addScaledVector(fr.right, look.x * 0.35).addScaledVector(fr.up, look.y * 0.25);
       camera.up.copy(fr.up);
       camera.lookAt(tmp);
@@ -1458,8 +1506,8 @@ function GalleryCorridor({
         else return;
       } else if (["ArrowDown", "ArrowRight", "PageDown"].includes(k)) settled === n - 1 ? leave() : go(settled + 1);
       else if (["ArrowUp", "ArrowLeft", "PageUp"].includes(k)) go(settled - 1);
-      else if (k === "Home") go(0);
-      else if (k === "End") go(n - 1);
+      else if (k === "Home") go(0, true);
+      else if (k === "End") go(n - 1, true);
       else if ((k === "Enter" || k === " ") && e.target === root) open(settled);
       else return;
       e.preventDefault();
@@ -1561,6 +1609,12 @@ function GalleryCorridor({
   const item = items[shown];
   if (!item) return null;
 
+  const under = (e: ReactPointerEvent<HTMLOListElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const edge = parseFloat(getComputedStyle(e.currentTarget).paddingTop);
+    return clamp(Math.floor(((e.clientY - box.top - edge) / (box.height - edge * 2)) * n), 0, n - 1);
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -1590,8 +1644,21 @@ function GalleryCorridor({
 
         <ol
           aria-label="Pieces"
+          // without a cursor there is no hover: a thumb runs along the lines, and letting go takes you there
+          onPointerDown={(e) => {
+            if (e.pointerType === "mouse") return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setScrub(under(e));
+          }}
+          onPointerMove={(e) => scrub !== null && setScrub(under(e))}
+          onPointerUp={(e) => {
+            if (scrub === null) return;
+            api.current?.go(under(e));
+            setScrub(null);
+          }}
+          onPointerCancel={() => setScrub(null)}
           className={cn(
-            "absolute top-1/2 left-0 z-10 flex -translate-y-1/2 flex-col transition-opacity duration-300",
+            "absolute top-1/2 left-0 z-10 flex -translate-y-1/2 flex-col py-4 transition-opacity duration-300",
             opened !== null && "pointer-events-none opacity-0",
             leaving && "pointer-events-none opacity-0",
           )}
@@ -1608,10 +1675,17 @@ function GalleryCorridor({
                 <span
                   className={cn(
                     "h-px bg-current transition-[width,opacity] duration-300 motion-reduce:transition-opacity",
-                    i === active ? "w-6 opacity-100 @lg:w-8" : "w-3 opacity-40 group-hover:w-5 group-hover:opacity-100 group-focus-visible:w-5 group-focus-visible:opacity-100",
+                    scrub !== null
+                      ? ["w-9 opacity-100", "w-6 opacity-70", "w-4 opacity-50"][Math.abs(i - scrub)] ?? "w-3 opacity-40"
+                      : i === active ? "w-6 opacity-100 @lg:w-8" : "w-3 opacity-40 group-hover:w-5 group-hover:opacity-100 group-focus-visible:w-5 group-focus-visible:opacity-100",
                   )}
                 />
-                <span className="pointer-events-none absolute top-1/2 left-full flex origin-left -translate-y-1/2 scale-95 flex-col gap-2 opacity-0 transition-[opacity,scale] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100">
+                <span
+                  className={cn(
+                    "pointer-events-none absolute top-1/2 left-full flex origin-left -translate-y-1/2 scale-95 flex-col gap-2 opacity-0 transition-[opacity,scale] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100",
+                    scrub === i && "ml-5 scale-100 opacity-100",
+                  )}
+                >
                   {it.poster && (
                     <img
                       src={it.poster}

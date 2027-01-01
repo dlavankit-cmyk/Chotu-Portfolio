@@ -13,7 +13,7 @@ import { tunnels } from "@/content/tunnels";
 const BACK = "Back to the corridor";
 
 /**
- * opening: the camera and the choice. diving: in through its lens. entering: in through a button
+ * opening: the doorways and the choice. diving: in through the one that is lit. entering: in through a button
  * that opens as a doorway. leaving: the corridor folds into the last page's button. ended: that page.
  */
 type Stage = "opening" | "diving" | "entering" | "inside" | "leaving" | "ended";
@@ -23,6 +23,10 @@ const asked = () => Math.max(0, tunnels.findIndex((it) => `#${it.id}` === window
 export default function App() {
   const [stage, setStage] = useState<Stage>("opening");
   const [ready, setReady] = useState(false);
+  // no WebGL: a row of words stands in for the doorways
+  const [flat, setFlat] = useState(false);
+  // the corridor stands still until there is something of it to see
+  const [awake, setAwake] = useState(false);
   const [picked, setPicked] = useState(asked);
   // the tunnel that is built, and the one being rushed to, if any
   const [tunnel, setTunnel] = useState(picked);
@@ -56,6 +60,7 @@ export default function App() {
     setTunnel(picked);
     address(picked);
     setDoor(rect);
+    if (rect) setAwake(true);
     setStage(rect ? "entering" : "diving");
   };
 
@@ -93,7 +98,7 @@ export default function App() {
         palette={tunnels[tunnel].palette}
         start={places.current[tunnel]}
         onIndex={(i) => (places.current[tunnel] = i)}
-        hold={stage === "opening"}
+        hold={!awake}
         switching={goal !== null}
         onOpenChange={setWatching}
         onExit={() => {
@@ -126,16 +131,20 @@ export default function App() {
             leaving={stage !== "opening"}
             tunnels={tunnels}
             picked={picked}
-            onSwipe={(step) => setPicked((i) => (i + step + tunnels.length) % tunnels.length)}
-            onReady={() => setReady(true)}
+            onPick={setPicked}
+            onReady={(without) => {
+              setFlat(without);
+              setReady(true);
+            }}
             onEnter={enter}
-            onDive={(x, y, r, shown) => {
-              // the corridor is seen through the glass, over the camera, until the glass is past the edges
-              if (!wrap.current) return;
+            onDive={(outline, shown) => {
+              // the corridor is seen through the doorway until its edges are past those of the screen
+              if (!wrap.current || shown <= 0) return;
+              setAwake(true);
               const s = wrap.current.style;
               s.zIndex = "13";
               s.opacity = String(shown);
-              s.clipPath = `circle(${r}px at ${x}px ${y}px)`;
+              s.clipPath = outline;
             }}
             onThrough={() => {
               if (wrap.current) wrap.current.style.zIndex = wrap.current.style.clipPath = "";
@@ -146,7 +155,7 @@ export default function App() {
         <Picker
           tunnels={tunnels}
           current={goal ?? (stage === "opening" ? picked : tunnel)}
-          place={stage === "opening" ? "middle" : leaving || watching ? "away" : "foot"}
+          place={stage === "opening" && flat ? "middle" : stage === "opening" || stage === "diving" || leaving || watching ? "away" : "foot"}
           hidden={!ready}
           onHover={stage === "opening" ? setPicked : undefined}
           onPick={pick}

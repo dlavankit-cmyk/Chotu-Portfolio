@@ -2,46 +2,41 @@ import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { intro } from "@/content/intro";
-import { loadCamera } from "./camera-model";
+import { createPortals } from "./portals";
 import { ButtonLabel } from "./ButtonLabel";
 import type { Tunnel } from "@/content/tunnels";
 import type { DoorRect } from "./Doorway";
 
 type Props = {
-  /** True once the button was pressed: the button is a doorway by then, the rest fades. */
+  /** True once a doorway was chosen. */
   leaving: boolean;
   tunnels: Tunnel[];
   picked: number;
-  /** A swipe across the camera moves the choice along. */
-  onSwipe: (step: number) => void;
-  /** The camera is at rest and the choice is open. */
-  onReady: () => void;
-  /** With a rect, the button is to open as a doorway; with none, the way in is through the lens. */
+  onPick: (i: number) => void;
+  /** The light is on and the choice is open. `flat` when there is no WebGL to draw the doorways with. */
+  onReady: (flat: boolean) => void;
+  /** With a rect, the button is to open as a doorway; with none, the way in is through the one that is lit. */
   onEnter: (rect: DoorRect | null) => void;
-  /** The opening in the glass as it grows: its middle, its radius, and how far the corridor has come up in it. */
-  onDive: (x: number, y: number, r: number, shown: number) => void;
+  /** The doorway as it comes closer: its outline on the screen, and how far the corridor has come up in it. */
+  onDive: (outline: string, shown: number) => void;
   onThrough: () => void;
 };
 
 // One shape carries the whole opening. A record light bounces up while the greeting rises, lands and
-// bursts into a frame running his photos. The frame rounds off into the glass of a lens with the last
-// photo still in it, and the view pulls back to show the camera that glass belongs to.
+// bursts into a frame running his photos. The frame narrows into a doorway standing in the dark. As you
+// walk up to it a light comes on far above, falls, strikes the floor, and shows that there are more.
 const HIT = 0.85; // the light lands and becomes the frame
-const SHUT = 2.5; // the frame starts to round off
-const LENS = 2.95; // it is the front glass of the camera
-const WORDS = LENS + 0.55; // the lines and the button follow
-const END = LENS + 1.5;
-/** Through the lens: the camera turns to face you, then you go in. */
-const FACE = 0.8;
-const DIVE = 1.25;
-/** Everything sits this much above the middle, to leave room for the choice. */
-const LIFT = 44;
+const SHUT = 2.5; // the frame starts to narrow
+const STAND = SHUT + 0.55; // it is a doorway
+const LAMP = SHUT + 1.25; // the light is switched on
+const LAND = LAMP + 0.5; // and reaches the floor
+const WORDS = LAND + 0.45; // the lines and the button follow
+const END = LAND + 1.6;
+/** From the click until you are through the doorway. */
+const ENTER = 1.9;
 
 const DOT = 22;
 const FRAME = { w: 168, h: 112, y: -20 };
-const CAMERA = { w: 520, h: 340, y: -104 };
-/** The angle it comes to rest at, three-quarters on. */
-const REST = { turn: -0.3, tilt: 0.14 };
 const LEAP = 130;
 
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
@@ -50,8 +45,6 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const out = (x: number) => 1 - (1 - x) ** 3;
 const outHard = (x: number) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
 const inOut = (x: number) => x * x * (3 - 2 * x);
-/** Quick away, long to come to rest. */
-const settle = (x: number) => 1 - (1 - x) ** 4 * (1 + 4 * x * 0.5);
 /** Leaves at 1, swings past 0 and settles on it. */
 const wobble = (x: number, speed = 13, damp = 6) => (x < 0 ? 0 : Math.exp(-damp * x) * Math.cos(speed * x));
 
@@ -63,14 +56,15 @@ function Letters({ text }: { text: string }) {
   ));
 }
 
-export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onDive, onThrough }: Props) {
+export function Intro({ leaving, tunnels, picked, onPick, onReady, onEnter, onDive, onThrough }: Props) {
   const reduced = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
   const [done, setDone] = useState(false);
+  const [flat, setFlat] = useState(false);
   const [diving, setDiving] = useState(false);
   const live = useRef({ picked, onReady, onDive, onThrough });
   live.current = { picked, onReady, onDive, onThrough };
-  const enter = useRef<() => boolean>(() => false);
+  const into = useRef<() => boolean>(() => false);
   const show = useRef<((i: number) => void) | null>(null);
   useEffect(() => show.current?.(picked), [picked]);
 
@@ -81,11 +75,13 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
     const rec = get("rec");
     const frame = get("frame");
     const strip = get("strip");
-    const stage = get<HTMLCanvasElement>("camera");
+    const stage = get<HTMLCanvasElement>("stage");
     const corners = [...frame.querySelectorAll("b")];
     const hello = get("hello");
     const name = get("name");
     const words = [...el.querySelectorAll<HTMLElement>('[data-part="word"]')];
+    const gates = [...el.querySelectorAll<HTMLElement>('[data-part="gate"]')];
+    const foot = get("foot");
 
     const rise = (group: HTMLElement, t: number, from: number, step: number) => {
       [...group.children].forEach((c, i) => {
@@ -98,13 +94,13 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
 
     // seconds since the way in was taken, or -1
     let dive = -1;
-    let lean = 0;
-    let camera: Awaited<ReturnType<typeof loadCamera>> | null = null;
+    let scene: ReturnType<typeof createPortals> | null = null;
     const look = { x: 0, y: 0 };
     const pointer = { x: 0, y: 0 };
 
     const draw = (t: number, dt: number) => {
       // the shape: light, then frame
+      let x = 0;
       let w: number, h: number, r: number, y: number;
       if (t < HIT) {
         const u = (t / HIT) * 2 - 1; // hangs at the top, quick at both ends
@@ -121,18 +117,20 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
         r = 12;
         y = FRAME.y * k;
       } else {
-        // the sides close in to a circle, in place
-        const k = inOut(seg(t, SHUT, LENS));
-        w = mix(FRAME.w, FRAME.h, k);
-        h = FRAME.h;
-        r = mix(12, FRAME.h / 2, k);
-        y = FRAME.y;
+        // it takes on the outline of the doorway behind it, wherever that is by now
+        const k = inOut(seg(t, SHUT, STAND));
+        const [p, , q] = scene?.corners(live.current.picked) ?? [{ x: 0, y: 0 }, null, { x: 0, y: 0 }];
+        w = scene ? mix(FRAME.w, q!.x - p!.x, k) : FRAME.w;
+        h = scene ? mix(FRAME.h, q!.y - p!.y, k) : FRAME.h;
+        r = mix(12, 0, k);
+        y = scene ? mix(FRAME.y, (p!.y + q!.y) / 2 - window.innerHeight / 2, k) : FRAME.y;
+        x = scene ? mix(0, (p!.x + q!.x) / 2 - window.innerWidth / 2, k) : 0;
       }
       body.style.width = `${w}px`;
       body.style.height = `${h}px`;
       body.style.borderRadius = `${r}px`;
-      body.style.transform = `translate(-50%, -50%) translateY(${y}px)`;
-      body.style.visibility = t < LENS || !camera ? "visible" : "hidden";
+      body.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+      body.style.opacity = String(scene ? 1 - inOut(seg(t, SHUT + 0.25, STAND + 0.1)) : 1);
 
       // the red shrinks back to a record light in the corner
       const shrink = outHard(seg(t, HIT + 0.02, HIT + 0.5));
@@ -158,51 +156,33 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
       name.style.transform = `translate(-50%, -50%) translateY(${62 + 14 * wobble(t - HIT, 11, 7)}px)`;
       words.forEach((c, i) => (c.style.opacity = String(inOut(seg(t, WORDS + i * 0.12, WORDS + i * 0.12 + 0.45)))));
 
-      stage.style.visibility = t < SHUT ? "hidden" : "visible";
-      if (t < SHUT || !camera) return;
-      // the camera comes up out of the dark around the photo; then the view draws back, the camera turns
-      // three-quarters on while its rings turn, and from there it follows the pointer
-      stage.style.opacity = String(inOut(seg(t, SHUT + 0.12, LENS)));
-      const s = t - LENS;
-      const goal = s < 1 ? { x: 0, y: 0 } : pointer;
-      const ease = 1 - Math.exp(-dt * 4);
-      look.x += (goal.x - look.x) * ease;
-      look.y += (goal.y - look.y) * ease;
-      const face = dive < 0 ? 0 : inOut(seg(dive, 0, FACE));
-      const into = dive < 0 ? 0 : seg(dive, FACE - 0.1, FACE + DIVE);
-      const back = settle(clamp(s / 1.35)) * (1 - face);
-      const swing = settle(clamp((s - 0.12) / 1.5)) * (1 - face);
-      // it leans a little towards the word that is chosen
-      lean += ((live.current.picked - (tunnels.length - 1) / 2) * 0.13 - lean) * (1 - Math.exp(-dt * 3.5));
-      const idle = seg(s, 1.2, 2.4);
-      const fit = Math.min(1, (window.innerHeight / 2 - 12 - LIFT) / 190, Math.max(0.6, window.innerWidth / 620));
-      // going in, the glass grows at an even pace until it is wider than the screen
-      const across = Math.hypot(window.innerWidth, window.innerHeight) * 1.04;
-      const grown = (across / FRAME.h) ** (into * into * (2 - into));
-      const high = mix(FRAME.y, CAMERA.y * (0.13 + 0.87 * fit) - LIFT, back) * (1 - inOut(into));
-      stage.style.transform = `translate(-50%, -50%) translateY(${high}px) scale(${mix(1, fit, back) * grown})`;
-      if (dive >= 0) {
-        const shown = inOut(seg(into, 0.1, 0.55));
-        live.current.onDive(window.innerWidth / 2, window.innerHeight / 2 + high, (FRAME.h / 2) * grown * 0.98, shown);
-        if (into >= 1) {
-          dive = -1;
-          over = true;
-          gone = true;
-          live.current.onThrough();
-          return;
-        }
-      }
-      camera.draw({
-        near: 1 - back,
-        turn: (REST.turn + lean) * swing + (look.x * 0.4 + Math.sin(t * 0.6) * 0.045 * idle) * (1 - face),
-        tilt: REST.tilt * swing + (look.y * 0.26 + Math.sin(t * 0.8) * 0.02 * idle) * (1 - face),
-        roll: look.x * -0.03 * (1 - face),
-        photo: 1 - inOut(seg(s, 0.1, 0.95)),
-        reel: inOut(seg(s, 0.7, 1.5)),
-        focus: lean * 2.4 - 0.9 * (1 - inOut(seg(s, 0.2, 1.5))) + look.x * 0.35,
-        aperture: 0.7 * (1 - inOut(seg(s, 0.5, 1.7))) - look.y * 0.3,
-        sweep: -1 + 2 * (s < 2.2 ? seg(s, 0.3, 1.7) : ((t - LENS - 2.2) % 7) / 1.8),
+      if (t < SHUT || !scene) return;
+      stage.style.opacity = String(inOut(seg(t, SHUT + 0.1, STAND)));
+      const ease = 1 - Math.exp(-dt * 3);
+      look.x += (pointer.x - look.x) * ease;
+      look.y += (pointer.y - look.y) * ease;
+      const k = seg(dive, 0, ENTER);
+      const enter = dive < 0 ? 0 : k ** 1.5 * (1.5 - 0.5 * k);
+      // light has weight here: it starts slowly and lands at full speed
+      const drop = seg(t, LAMP, LAND);
+      scene.draw({ dt, near: inOut(seg(t, SHUT + 0.2, LAND + 0.5)), fall: drop ** 1.8 * (t < LAND ? 0.72 : mix(0.72, 1, seg(t, LAND, LAND + 0.2))), landed: t - LAND, enter, look });
+      gates.forEach((gate, i) => {
+        const c = scene!.corners(i);
+        const f = scene!.foot(i);
+        const s = gate.style;
+        s.transform = `translate(${f.x}px, ${c[0].y}px) translateX(-50%)`;
+        s.width = `${Math.abs(c[1].x - c[0].x) + 24}px`;
+        s.height = `${f.y - c[0].y}px`;
+        s.opacity = String(inOut(seg(t, WORDS + Math.abs(i - live.current.picked) * 0.12, WORDS + 0.45 + Math.abs(i - live.current.picked) * 0.12)));
       });
+      if (dive < 0) return;
+      const c = scene.corners(live.current.picked);
+      // the corridor wakes inside the doorway once there is room to see it
+      live.current.onDive(`polygon(${c.map((p) => `${p.x}px ${p.y}px`).join(", ")})`, inOut(seg(enter, 0.42, 0.8)));
+      if (k >= 1) {
+        gone = true;
+        live.current.onThrough();
+      }
     };
 
     let raf = 0;
@@ -210,98 +190,101 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
     let t = 0;
     let over = false;
     let gone = false;
-    let waiting = true;
-    loadCamera(stage, "intro/camera", intro.strip, intro.shots, tunnels.map((it) => it.items[0]), FRAME.h)
-      .then((it) => {
-        if (gone) return it.dispose();
-        it.resize(CAMERA.w, CAMERA.h);
-        // draw once out of sight, so the first real frame does not stutter
-        it.draw({ near: 1, turn: 0, tilt: 0, roll: 0, photo: 1, reel: 0, focus: 0, aperture: 0, sweep: 0 });
-        camera = it;
-        it.show(live.current.picked);
-        show.current = it.show;
-        enter.current = () => {
-          if (reduced) return false;
-          if (dive < 0) {
-            dive = 0;
-            // it is about to fill the screen
-            it.resize(CAMERA.w, CAMERA.h, 1.7);
-          }
-          return true;
-        };
-        if (reduced) draw(END + 2, 1);
-      })
-      // no WebGL here: the photo stays, round, and the words carry the opening
-      .catch(() => {})
-      .finally(() => (waiting = false));
-    const finish = () => (t = Math.max(t, waiting ? SHUT : END));
+    const resize = () => scene?.resize(window.innerWidth, window.innerHeight, foot.getBoundingClientRect().top - (window.innerHeight < 440 ? 44 : 58));
+    try {
+      const made = createPortals(stage, tunnels.map((it) => ({ palette: it.palette, item: it.items[0] })));
+      scene = made;
+      resize();
+      made.pick(live.current.picked, !!reduced);
+      show.current = (i) => {
+        made.pick(i, !!reduced);
+        if (reduced) draw(END, 0);
+      };
+      // drawn once out of sight, so the first real frame does not stutter
+      made.draw({ dt: 0, near: 0, fall: 0, landed: -1, enter: 0, look });
+      into.current = () => {
+        if (reduced) return false;
+        if (dive < 0) dive = 0;
+        return true;
+      };
+    } catch {
+      // no WebGL here: the photo stays, and a row of words carries the choice
+      setFlat(true);
+    }
+    const ready = () => {
+      setDone(true);
+      live.current.onReady(!scene);
+    };
+    const finish = () => (t = Math.max(t, WORDS));
     const tick = (now: number) => {
       const dt = last ? Math.min((now - last) / 1000, 0.05) : 0;
       last = now;
       t += dt;
-      // the photo waits in its frame until the camera behind it is there
-      if (waiting) t = Math.min(t, SHUT);
       if (dive >= 0) dive += dt;
       draw(t, dt);
       if (gone) return;
-      if (!over && t >= WORDS + 0.3) {
+      if (!over && t >= WORDS + 0.1) {
         over = true;
-        setDone(true);
-        live.current.onReady();
+        ready();
       }
       raf = requestAnimationFrame(tick);
     };
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      const box = body.getBoundingClientRect();
-      const dx = e.clientX - box.left - box.width / 2;
-      const dy = e.clientY - box.top - box.height / 2;
-      const far = Math.hypot(dx, dy);
-      const pull = Math.min(1, far / 220) / (far || 1);
-      pointer.x = dx * pull;
-      pointer.y = dy * pull;
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = 1 - (e.clientY / window.innerHeight) * 2;
     };
+    const onResize = () => {
+      resize();
+      if (reduced) draw(END, 0);
+    };
+    window.addEventListener("resize", onResize);
     window.addEventListener("pointermove", onMove);
     // no one has to sit through it twice
     window.addEventListener("pointerdown", finish);
     window.addEventListener("keydown", finish);
 
     if (reduced) {
-      draw(END + 2, 1);
-      setDone(true);
-      live.current.onReady();
+      draw(END, 0);
+      ready();
     } else {
       // wait for the font and the shots, but never for long
       const shots = new Image();
       shots.src = intro.strip;
-      const ready = Promise.all([shots.decode().catch(() => {}), document.fonts.load('500 26px "Outfit"')]);
-      Promise.race([ready, new Promise((r) => setTimeout(r, 1500))]).then(() => {
+      const loaded = Promise.all([shots.decode().catch(() => {}), document.fonts.load('500 26px "Outfit"')]);
+      Promise.race([loaded, new Promise((r) => setTimeout(r, 1500))]).then(() => {
         if (!gone) raf = requestAnimationFrame(tick);
       });
     }
+    const late = reduced ? [400, 1200, 3000].map((ms) => window.setTimeout(() => draw(END, 0), ms)) : [];
     return () => {
+      late.forEach(clearTimeout);
       gone = true;
       cancelAnimationFrame(raf);
-      camera?.dispose();
+      scene?.dispose();
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerdown", finish);
       window.removeEventListener("keydown", finish);
     };
   }, [reduced]);
 
-  const swipe = useRef({ x: 0, y: 0 });
+  const enter = (e: React.MouseEvent<HTMLElement>) => {
+    if (into.current()) {
+      setDiving(true);
+      return onEnter(null);
+    }
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+    onEnter({ left, top, width, height });
+  };
+  /** What last touched a doorway. A finger has no hover, so its first tap moves the light and the next one goes in. */
+  const by = useRef("mouse");
 
   return (
-    <div
-      ref={root}
-      className={cn("intro", leaving && (diving ? "intro-diving" : "intro-leaving"))}
-      onPointerDown={(e) => (swipe.current = { x: e.clientX, y: e.clientY })}
-      onPointerUp={(e) => {
-        const dx = e.clientX - swipe.current.x;
-        if (done && !leaving && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - swipe.current.y)) onSwipe(-Math.sign(dx));
-      }}
-    >
+    <div ref={root} className={cn("intro", leaving && (diving ? "intro-diving" : "intro-leaving"))}>
       <h1 className="sr-only">{`${intro.hello} ${intro.name}, ${intro.lines.join(" ")}`}</h1>
+
+      <canvas data-part="stage" aria-hidden="true" className="absolute inset-0 size-full opacity-0" />
 
       <div aria-hidden="true">
         <p data-part="hello" className="intro-at text-[26px] font-medium">
@@ -310,7 +293,6 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
         <p data-part="name" className="intro-at text-[22px] font-medium">
           <Letters text={intro.name} />
         </p>
-        <canvas data-part="camera" className="intro-at invisible" style={{ width: CAMERA.w, height: CAMERA.h }} />
         <div data-part="body" className="intro-body">
           <div data-part="frame" className="absolute inset-0 bg-[#141416]">
             <div
@@ -324,35 +306,45 @@ export function Intro({ leaving, tunnels, picked, onSwipe, onReady, onEnter, onD
           </div>
           <div data-part="rec" className="absolute inset-0 bg-[#ff2d2d]" />
         </div>
-        <div className="intro-at intro-lines">
-          {intro.lines.map((line) => (
-            <p key={line} data-part="word" className="opacity-0">
-              {line}
-            </p>
-          ))}
-        </div>
       </div>
 
-      <p className="intro-at intro-with" style={{ visibility: done ? "visible" : "hidden" }}>
-        <span key={picked}>{tunnels[picked].with.join("  ·  ")}</span>
-      </p>
+      {!flat && (
+        <nav aria-label="Tunnels" style={{ visibility: done ? "visible" : "hidden" }}>
+          {tunnels.map((tunnel, i) => (
+            <button
+              key={tunnel.id}
+              type="button"
+              data-part="gate"
+              className="gate"
+              aria-label={[tunnel.name, ...tunnel.with].join(", ")}
+              aria-current={i === picked ? "true" : undefined}
+              onPointerDown={(e) => (by.current = e.pointerType)}
+              onPointerEnter={(e) => e.pointerType === "mouse" && !leaving && onPick(i)}
+              onFocus={(e) => e.currentTarget.matches(":focus-visible") && !leaving && onPick(i)}
+              onClick={(e) => {
+                const tap = e.detail > 0 && by.current !== "mouse";
+                if (i !== picked) onPick(i);
+                if (i === picked || !tap) enter(e);
+              }}
+            >
+              <span>{tunnel.name}</span>
+            </button>
+          ))}
+        </nav>
+      )}
 
-      <div data-part="word" className="intro-at intro-button opacity-0" style={{ visibility: done && !leaving ? "visible" : "hidden" }}>
-        <button
-          type="button"
-          aria-label={intro.button}
-          onClick={(e) => {
-            if (enter.current()) {
-              setDiving(true);
-              return onEnter(null);
-            }
-            const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-            onEnter({ left, top, width, height });
-          }}
-          className="door-button"
-        >
-          <ButtonLabel text={intro.button} />
-        </button>
+      <div data-part="foot" className="intro-foot">
+        <p data-part="word" className="intro-with opacity-0">
+          <span key={picked}>{tunnels[picked].with.join("  ·  ")}</span>
+        </p>
+        <p data-part="word" className="intro-line opacity-0">
+          {intro.lines.join(" ")}
+        </p>
+        <div data-part="word" className="opacity-0" style={{ visibility: done ? "visible" : "hidden" }}>
+          <button type="button" aria-label={intro.button} className="door-button" onClick={enter}>
+            <ButtonLabel text={intro.button} />
+          </button>
+        </div>
       </div>
     </div>
   );
