@@ -5,9 +5,8 @@ import type { Tunnel } from "@/content/tunnels";
 type Props = {
   tunnels: Tunnel[];
   current: number;
-  /** "middle" of the opening when there are no doorways, "foot" along the bottom, "away" out of sight. */
+  /** "middle" of the opening, "foot" along the bottom, "away" out of sight. */
   place: "middle" | "foot" | "away";
-  hidden: boolean;
   /** Given while pointing at a word is enough to choose it. */
   onHover?: (i: number) => void;
   onPick: (i: number, word: HTMLElement) => void;
@@ -16,12 +15,12 @@ type Props = {
 };
 
 /** The same row of words everywhere, so changing tunnels always works the way choosing the first one did. */
-export function Picker({ tunnels, current, place, hidden, onHover, onPick, under }: Props) {
+export function Picker({ tunnels, current, place, onHover, onPick, under }: Props) {
   const pass = (e: React.PointerEvent) => under?.()?.dispatchEvent(new PointerEvent(e.type, e.nativeEvent));
   return (
     <nav
       aria-label="Tunnels"
-      className={cn("picker", place !== "middle" && "picker-foot", (hidden || place === "away") && "picker-away")}
+      className={cn("picker", place !== "middle" && "picker-foot", place === "away" && "picker-away")}
       onPointerDown={pass}
       onPointerMove={pass}
       onPointerUp={pass}

@@ -1,0 +1,157 @@
+/* The opening: everything is hung from the middle of the screen and moved by Intro.tsx. */
+.intro {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.intro-at,
+.intro-body {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  white-space: nowrap;
+}
+
+.intro-body {
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.intro-body b {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-color: rgb(255 255 255 / 0.85);
+}
+
+/* A doorway: its name under the steps, and the whole of it to press. Intro.tsx keeps it in place. */
+.gate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 64px;
+  cursor: pointer;
+  outline: none;
+}
+
+.gate span {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 4px 10px;
+  font-size: clamp(14px, 1.3vw, 18px);
+  white-space: nowrap;
+  opacity: 0.55;
+  text-shadow:
+    0 0 10px #000,
+    0 0 4px #000;
+  transition: opacity 0.35s;
+}
+
+.gate[aria-current] span {
+  opacity: 1;
+}
+
+.gate:focus-visible span {
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.intro-foot {
+  position: absolute;
+  inset: auto 0 clamp(18px, 5vh, 44px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.intro-line {
+  margin-bottom: 8px;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.intro-hint {
+  font-size: 15px;
+  font-weight: 300;
+}
+
+.intro-hint span {
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .intro-hint .finger {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .intro-hint .mouse {
+    display: none;
+  }
+}
+
+/* who he has worked with there */
+.intro-with {
+  height: 20px;
+  margin-bottom: 20px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 300;
+  white-space: pre;
+}
+
+@media (max-height: 440px) {
+  .intro-line {
+    display: none;
+  }
+
+  .intro-with {
+    margin-bottom: 8px;
+  }
+}
+
+.intro-with span {
+  display: block;
+  opacity: 0.6;
+  animation: with-in 0.5s ease-out;
+}
+
+@keyframes with-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Through the doorway: the words go, the place stays and comes closer. */
+.intro-diving {
+  pointer-events: none;
+}
+
+.intro-foot,
+.gate span {
+  transition: opacity 300ms;
+}
+
+.intro-diving .intro-foot,
+.intro-diving .gate span {
+  opacity: 0;
+}
+
+.intro-leaving {
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1.04);
+  transition:
+    opacity 280ms,
+    transform 280ms;
+}
+
