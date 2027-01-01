@@ -973,10 +973,9 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     let openDir = 0;
     let fade = 0;
     let snapI = 0;
-    let snapTimer = 0;
-    let wheelTimer = 0;
-    let wheelAcc = 0;
-    let wheelLock = false;
+    // the scroll gesture under way: when it last moved, how far it has gone, whether it has had its
+    // step, when and which way that was, and its weakest and latest push since
+    const scroll = { at: -1e9, sum: 0, spent: false, stepped: 0, dir: 0, low: Infinity, last: 0 };
     let dimK = THEMES.dark.dim;
     let dark = true;
     let exitT = -1;
@@ -1039,19 +1038,18 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       fn();
     };
 
-    const settle = () => {
-      const d = target - settled;
-      if (Math.abs(d) >= 0.02) {
-        const next = clamp(settled + Math.sign(d), 0, n - 1);
-        settled = (d > 0 && target <= next) || (d < 0 && target >= next) ? next : clamp(Math.round(target), 0, n - 1);
-      }
-      target = settled;
+    // Scrolling never drags the view about. A gesture is worth one whole step, either way, so the
+    // wobble of a finger lifting or a trackpad's rebound cannot turn the walk round. One step may
+    // wait its turn while the last is still being walked; `ahead` is how early it can be asked for.
+    const step = (dir: number, ahead: number) => {
+      const next = settled + dir;
+      if (next < 0 || next > n - 1 || (next - p) * dir > ahead) return false;
+      go(next);
+      return true;
     };
-    const within = (v: number) => clamp(v, Math.max(0, Math.round(p) - 1), Math.min(n - 1, Math.round(p) + 1));
     const leave = () => {
       if (exitT >= 0 || !exitRef.current) return;
       exitT = 0;
-      clearTimeout(snapTimer);
       setHover(-1);
       setLeaving(true);
     };
@@ -1065,7 +1063,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       if (past >= needed) leave();
     };
     const go = (i: number) => {
-      clearTimeout(snapTimer);
       settled = target = clamp(i, 0, n - 1);
     };
     const open = (i: number | null) => {
@@ -1317,63 +1314,55 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
 
     const onWheel = (e: WheelEvent) => {
       if (openIdx !== null || exitT >= 0) return e.preventDefault();
-      const delta = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode === 1 ? 16 : 1);
-      if (motionQuery.matches) {
-        // one swipe or notch is one step, so a trackpad's momentum tail cannot skip pieces
-        const next = clamp(settled + Math.sign(delta), 0, n - 1);
-        if (next === n - 1 && settled === n - 1 && !wheelLock) pushPast(delta, 80);
-        if (next === settled && !wheelLock) return;
-        e.preventDefault();
-        clearTimeout(wheelTimer);
-        wheelTimer = window.setTimeout(() => {
-          wheelLock = false;
-          wheelAcc = 0;
-        }, 220);
-        if (wheelLock) return;
-        wheelAcc += delta;
-        if (Math.abs(wheelAcc) >= 40) {
-          wheelLock = true;
-          go(next);
-        }
-        return;
-      }
-      const next = within(target + delta / 700);
-      // past the last piece the scroll counts towards leaving; at the start it goes back to the page
-      if (next === n - 1 && target >= n - 1.02 && delta > 0) {
-        e.preventDefault();
-        return pushPast(delta, 240);
-      }
-      if (next === target && target <= 0) return;
       e.preventDefault();
-      target = next;
-      clearTimeout(snapTimer);
-      snapTimer = window.setTimeout(settle, 180);
+      const delta = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * (e.deltaMode === 1 ? 16 : 1);
+      const push = Math.abs(delta);
+      if (!push) return;
+      // A trackpad coasts on, ever weaker, after the fingers have left it. Once a gesture has had its
+      // step, only a pause, a harder push or the even clicks of a mouse wheel count as scrolling again.
+      const now = e.timeStamp;
+      const harder = push > scroll.low * 1.5 + 6 || (push >= 80 && push === scroll.last);
+      if (now - scroll.at > 160 || (scroll.spent && harder && now - scroll.stepped > 250)) {
+        scroll.spent = false;
+        scroll.sum = 0;
+      }
+      scroll.at = now;
+      scroll.last = push;
+      scroll.low = Math.min(scroll.low, push);
+      if (scroll.spent && Math.sign(delta) === scroll.dir) return;
+      if (scroll.sum * delta < 0) scroll.sum = 0;
+      scroll.sum += delta;
+      // past the last piece the scroll counts towards leaving
+      if (settled === n - 1 && delta > 0) return pushPast(delta, 240);
+      if (Math.abs(scroll.sum) >= 30 && step(Math.sign(scroll.sum), 1.6)) {
+        scroll.dir = Math.sign(scroll.sum);
+        scroll.spent = true;
+        scroll.stepped = now;
+        scroll.low = Infinity;
+        scroll.sum = 0;
+      }
     };
 
-    const drag = { id: -1, y: 0, moved: false, dragged: false };
+    const drag = { id: -1, y: 0, moved: false, dragged: false, spent: false };
     const onDown = (e: PointerEvent) => {
       drag.id = e.pointerId;
       drag.y = e.clientY;
-      drag.moved = drag.dragged = false;
+      drag.moved = drag.dragged = drag.spent = false;
     };
     const onMove = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1));
+      // the view leans towards a mouse; a finger only swipes
+      if (e.pointerType === "mouse") pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -(((e.clientY - rect.top) / rect.height) * 2 - 1));
       if (drag.id === e.pointerId && e.buttons) {
         const dy = e.clientY - drag.y;
         if (!drag.moved && Math.abs(dy) > 5) {
           drag.moved = true;
           canvas.setPointerCapture(e.pointerId);
         }
-        if (!drag.moved || openIdx !== null || exitT >= 0) return;
-        if (target >= n - 1.02 && dy < 0) pushPast(-dy, 90);
-        if (!motionQuery.matches) {
-          target = within(target - (dy * 2.2) / h);
-          drag.y = e.clientY;
-        } else if (Math.abs(dy) >= 60) {
-          go(settled - Math.sign(dy));
-          drag.y = e.clientY;
-        }
+        if (!drag.moved || drag.spent || openIdx !== null || exitT >= 0) return;
+        if (settled === n - 1 && dy < 0) {
+          if (dy <= -90) pushPast(90, 90);
+        } else if (Math.abs(dy) >= 24) drag.spent = step(-Math.sign(dy), 2);
         return;
       }
       if (e.pointerType === "mouse" && openIdx === null) setHover(pick(e.clientX, e.clientY));
@@ -1382,7 +1371,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       if (drag.id !== e.pointerId) return;
       drag.id = -1;
       drag.dragged = drag.moved;
-      if (drag.moved) settle();
     };
     const onClick = (e: MouseEvent) => {
       if (drag.dragged) return;
@@ -1446,7 +1434,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
 
     return () => {
       cancelAnimationFrame(raf);
-      clearTimeout(snapTimer);
       api.current = null;
       themeObserver.disconnect();
       resizeObserver.disconnect();
@@ -1460,7 +1447,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       canvas.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("click", onClick);
       left = true;
-      clearTimeout(wheelTimer);
       clearTimeout(pastTimer);
       for (const m of titles) m.material.uniforms.uText.value.dispose();
       for (const m of [...media, ...frames.flat()]) m.dispose();

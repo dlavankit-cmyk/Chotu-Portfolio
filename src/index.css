@@ -20,8 +20,14 @@ body,
   height: 100%;
 }
 
+html {
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
+  /* a sideways or downward swipe must not turn into "back" or "reload" */
+  overscroll-behavior: none;
   background: var(--color-background);
   color: var(--color-foreground);
 }
