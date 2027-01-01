@@ -50,8 +50,19 @@ export type Spot = "ceiling" | "floor" | "side";
 
 export type GalleryCorridorProps = Omit<ComponentProps<"div">, "children"> & {
   items: CorridorItem[];
-  /** Called once the rush past the last piece has finished. */
+  /** Called once the rush past the last piece has finished, or the one that `switching` started. */
   onExit?: () => void;
+  /** The four colours that run through the long lines, as hex. Read when the items change. */
+  palette?: string[];
+  /** The piece to begin at. Read when the items change. */
+  start?: number;
+  onIndex?: (index: number) => void;
+  /** True while a piece is open. */
+  onOpenChange?: (open: boolean) => void;
+  /** Built and ready, but standing still, so that letting go of it costs nothing. */
+  hold?: boolean;
+  /** Set to rush off into the dark; answer `onExit` with new items and the walk comes out among those. */
+  switching?: boolean;
 };
 
 type Surface = "floor" | "right" | "ceil" | "left";
@@ -88,6 +99,8 @@ const LIGHTS = 24;
 const INTRO = 2.3;
 /** Length of the rush past the last screen, in seconds. */
 const WARP = 3;
+/** The shorter one between two corridors. */
+const SWITCH = 1.5;
 const OPEN = 1.05;
 const FADE = 0.45;
 /** How far it also steps back towards the facing wall, so screens are seen less edge-on. */
@@ -240,7 +253,8 @@ function buildTunnel(length: number) {
   const nrm: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const rows = Math.ceil((length + 4) / 0.3);
+  // it also runs back behind the first film, for those who arrive at speed
+  const rows = Math.ceil((length + 26) / 0.3);
   for (const [a, b] of [
     [0, TW],
     [TW, TW + TH],
@@ -250,7 +264,7 @@ function buildTunnel(length: number) {
     const cols = Math.round((b - a) / 0.4);
     const g = grid(cols, rows, (c, r) => {
       const s = a + ((b - a) * c) / cols;
-      const t = -4 + r * 0.3;
+      const t = -26 + r * 0.3;
       // nudge corner vertices inside this side so they take its normal
       const { p, n } = onWall(s + (c === 0 ? 1e-4 : c === cols ? -1e-4 : 0), t);
       return { p, n, uv: [s, t] };
@@ -329,6 +343,7 @@ uniform float uFlow;
 uniform float uCharge;
 uniform vec3 uBays[${LIGHTS}]; // start, length, cells gained
 uniform float uTime;
+uniform vec3 uPalette[4];
 uniform vec3 uOpenCol;
 uniform vec3 uLP[${LIGHTS}];
 uniform vec3 uLC[${LIGHTS}];
@@ -377,12 +392,9 @@ vec2 lightning(vec2 g, vec2 q, float from) {
 // The strip of colour in the long lines: ice, amber, pink, blue, and round again.
 vec3 strip(float x) {
   x = fract(x) * 4.0;
-  vec3 ice = vec3(0.74, 0.84, 0.90);
-  vec3 amber = vec3(0.93, 0.68, 0.36);
-  vec3 pink = vec3(0.80, 0.45, 0.70);
-  vec3 blue = vec3(0.16, 0.34, 0.95);
   float k = smoothstep(0.0, 1.0, fract(x));
-  return x < 1.0 ? mix(ice, amber, k) : x < 2.0 ? mix(amber, pink, k) : x < 3.0 ? mix(pink, blue, k) : mix(blue, ice, k);
+  return x < 1.0 ? mix(uPalette[0], uPalette[1], k) : x < 2.0 ? mix(uPalette[1], uPalette[2], k)
+    : x < 3.0 ? mix(uPalette[2], uPalette[3], k) : mix(uPalette[3], uPalette[0], k);
 }
 ${HAZE}
 void main() {
@@ -657,7 +669,14 @@ const isDark = (el: Element) => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 128;
 };
 
-type Api = { go: (i: number) => void; open: (i: number | null) => void };
+type Api = {
+  go: (i: number) => void;
+  open: (i: number | null) => void;
+  /** Lets go of a held corridor. */
+  wake: () => void;
+  /** Off into the dark, to come out somewhere else. */
+  rush: () => void;
+};
 
 // where an opened film sits: centre in clip space (x, y), then the share of width and height it may use
 const slotFor = (portrait: boolean, ratio: number) =>
@@ -734,12 +753,31 @@ function Detail({ item, size, count }: { item: CorridorItem; size: { w: number; 
   );
 }
 
-function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridorProps) {
+const PALETTE = ["#bdd6e6", "#edad5c", "#cc73b3", "#2957f2"];
+
+function GalleryCorridor({
+  items,
+  onExit,
+  palette = PALETTE,
+  start = 0,
+  onIndex,
+  onOpenChange,
+  hold = false,
+  switching = false,
+  className,
+  ...props
+}: GalleryCorridorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const api = useRef<Api | null>(null);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
+  const given = useRef({ palette, start, onIndex, hold });
+  given.current = { palette, start, onIndex, hold };
+  // These outlive a change of items, so that one corridor can follow another without a stutter.
+  const kept = useRef<{ renderer: WebGLRenderer; outside: ReturnType<typeof buildOutside> } | null>(null);
+  const retired = useRef<(() => void) | null>(null);
+  const walked = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [size, setSize] = useState({ w: 1, h: 1 });
   const [active, setActive] = useState(0);
@@ -752,13 +790,18 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     const canvas = canvasRef.current;
     if (!root || !canvas || !n) return;
 
-    let renderer: WebGLRenderer;
     try {
-      renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      if (!kept.current) {
+        const made = new WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+        kept.current = { renderer: made, outside: buildOutside(made) };
+      }
     } catch {
       // shortcut: without webgl only the captions and index work, add a flat grid of tiles if that matters
       return;
     }
+    const { renderer, outside } = kept.current;
+    setLeaving(false);
+    setOpened(null);
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const scene = new Scene();
     const camera = new PerspectiveCamera(55, 1, 0.05, 140);
@@ -793,6 +836,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
             }),
           },
           uTime: { value: 0 },
+          uPalette: { value: given.current.palette.map((c) => new Color().setStyle(c, RAW)) },
           uOpenCol: { value: new Color() },
           uLP: { value: Array.from({ length: LIGHTS }, () => new Vector3(0, -999, 0)) },
           uLC: { value: Array.from({ length: LIGHTS }, () => new Vector3()) },
@@ -802,7 +846,6 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     tunnel.frustumCulled = false;
     tunnel.renderOrder = -2;
     scene.add(tunnel);
-    const outside = buildOutside(renderer);
     scene.add(...outside.objects);
 
     const media = items.map((it) => createMedia(it.poster, it.video));
@@ -957,12 +1000,16 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     let visible = true;
     let time = 0;
     let artTime = 0;
-    let target = 0;
-    let settled = 0;
-    let p = 0;
+    const first = clamp(given.current.start, 0, n - 1);
+    let target = first;
+    let settled = first;
+    let p = first;
     let vel = 0;
     let speed = 0;
-    let flow = 0;
+    // one corridor after another is entered at speed, its lines still alight
+    const rushed = given.current.hold || walked.current;
+    walked.current = true;
+    let flow = rushed ? 1 : 0;
     let charge = 0;
     let roll = 0;
     let activeIdx = -1;
@@ -980,6 +1027,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     let dark = true;
     let exitT = -1;
     let exited = false;
+    let passing = false;
     let leftAt = 0;
     let endedAt = -1;
     let past = 0;
@@ -1047,9 +1095,10 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       go(next);
       return true;
     };
-    const leave = () => {
+    const leave = (on = false) => {
       if (exitT >= 0 || !exitRef.current) return;
       exitT = 0;
+      passing = on;
       setHover(-1);
       setLeaving(true);
     };
@@ -1080,7 +1129,11 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
         }
       });
     };
-    api.current = { go, open };
+    const wake = () => {
+      time = 0;
+      run();
+    };
+    api.current = { go, open, wake, rush: () => leave(true) };
 
     const setHover = (i: number) => {
       if (i === hoverIdx) return;
@@ -1113,7 +1166,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
     };
 
     const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
+      raf = given.current.hold ? 0 : requestAnimationFrame(tick);
       const dt = clamp((now - last) / 1000, 0, 0.05);
       last = now;
       time += dt;
@@ -1136,21 +1189,28 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       }
       vel += ((p - prev) / Math.max(dt, 1e-4) - vel) * (1 - Math.exp(-dt * 6));
       const nearest = clamp(Math.round(p), 0, n - 1);
-      if (nearest !== activeIdx) setActive((activeIdx = nearest));
+      if (nearest !== activeIdx) {
+        setActive((activeIdx = nearest));
+        given.current.onIndex?.(nearest);
+      }
 
       if (p > n - 1.05) {
         if (endedAt < 0) endedAt = time;
       } else endedAt = -1;
       if (exitT >= 0) {
-        exitT = still ? 1 : Math.min(1, exitT + dt / WARP);
+        exitT = still ? 1 : Math.min(1, exitT + dt / (passing ? SWITCH : WARP));
         if (exitT === 1 && !exited) {
           exited = true;
           leftAt = time;
-          exitRef.current?.();
+          if (!passing || still) exitRef.current?.();
         }
       }
       const warp = Math.max(0, exitT);
-      const post = exited ? time - leftAt : 0;
+      const post = exited ? (time - leftAt) * (passing ? 2.4 : 1) : 0;
+      if (passing && post > 1.3) {
+        passing = false;
+        exitRef.current?.();
+      }
       const intro = still ? 1 : clamp(time / INTRO, 0, 1);
       const reveal = still ? 999 : 1 + Math.pow(exited ? clamp(1 - post / 1.3, 0, 1) : intro, 2.2) * 150;
       if (openDir) {
@@ -1164,7 +1224,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const here = poses[from];
       const next = poses[Math.min(from + 1, n - 1)];
       const frac = clamp(p - from, 0, 1);
-      const camT = here.t + (next.t - here.t) * frac - (1 - easeInOut(intro)) * 3.2 + Math.pow(warp, 2.6) * 120 + (1 - Math.exp(-post * 2.5)) * 18;
+      const camT = here.t + (next.t - here.t) * frac - (rushed ? (1 - intro) ** 3 * 22 : (1 - easeInOut(intro)) * 3.2) + Math.pow(warp, 2.6) * 120 + (1 - Math.exp(-post * 2.5)) * 18;
       const fr = frameAt(camT);
       camera.position.copy(fr.center).addScaledVector(fr.up, EYE);
       const portrait = w / h < 0.85;
@@ -1188,7 +1248,7 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       const lean2 = still ? 0 : clamp(bend(camT + 4) * 6, -0.05, 0.05) + clamp(-vel * 0.006, -0.025, 0.025);
       roll += (lean2 - roll) * (1 - Math.exp(-dt * 2.5));
       camera.rotateZ(roll);
-      const fov = baseFov() + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34);
+      const fov = baseFov() + (still ? 0 : clamp(Math.abs(vel) * 2.2, 0, 7) + warp * warp * 34 + (rushed ? (1 - intro) ** 3 * 30 : 0));
       if (Math.abs(camera.fov - fov) > 0.01) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1275,10 +1335,12 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       outside.uniforms.uFade.value = clamp(intro * 1.6 - 0.4, 0, 1) * (1 - ob * 0.8) * clamp(1 - post, 0, 1);
       // only the screen beside you plays; an opened film plays in the player instead
       media.forEach((m, i) => {
-        if (openIdx === null && Math.abs(i - p) < 0.7 && !still && exitT < 0) m.play();
+        if (openIdx === null && Math.abs(i - p) < 0.7 && !still && exitT < 0 && !given.current.hold) m.play();
         else m.pause();
       });
       draw(null);
+      retired.current?.();
+      retired.current = null;
     };
 
     const run = () => {
@@ -1431,8 +1493,11 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       fade = 1;
     }
     run();
+    // while it is held, a look now and then hands the pictures that have come in to the graphics card
+    const looks = given.current.hold ? [700, 1600, 3000].map((ms) => window.setTimeout(() => given.current.hold && run(), ms)) : [];
 
     return () => {
+      looks.forEach(clearTimeout);
       cancelAnimationFrame(raf);
       api.current = null;
       themeObserver.disconnect();
@@ -1448,22 +1513,49 @@ function GalleryCorridor({ items, onExit, className, ...props }: GalleryCorridor
       canvas.removeEventListener("click", onClick);
       left = true;
       clearTimeout(pastTimer);
-      for (const m of titles) m.material.uniforms.uText.value.dispose();
-      for (const m of [...media, ...frames.flat()]) m.dispose();
-      blank.dispose();
+      for (const m of [...media, ...frames.flat()]) m.pause();
+      // thrown away only after the next corridor has been drawn: until then it keeps the shaders alive
+      retired.current = () => {
+        for (const m of titles) m.material.uniforms.uText.value.dispose();
+        for (const m of [...media, ...frames.flat()]) m.dispose();
+        blank.dispose();
+        for (const snap of snaps) snap.dispose();
+        for (const m of [tunnel, fadeQuad, ...titles, ...all.map((pc) => pc.mesh)]) {
+          m.geometry.dispose();
+          m.material.dispose();
+        }
+      };
+    };
+  }, [items, n]);
+
+  // comes after the effect above, so on the way out it runs last
+  useEffect(
+    () => () => {
+      retired.current?.();
+      retired.current = null;
+      walked.current = false;
+      if (!kept.current) return;
+      const { renderer, outside } = kept.current;
+      kept.current = null;
       outside.dispose();
       for (const o of outside.objects) {
         o.geometry.dispose();
         o.material.dispose();
       }
-      for (const snap of snaps) snap.dispose();
-      for (const m of [tunnel, fadeQuad, ...titles, ...all.map((pc) => pc.mesh)]) {
-        m.geometry.dispose();
-        m.material.dispose();
-      }
       renderer.dispose();
-    };
-  }, [items, n]);
+    },
+    [],
+  );
+
+  const openRef = useRef(onOpenChange);
+  openRef.current = onOpenChange;
+  useEffect(() => openRef.current?.(opened !== null), [opened]);
+  useEffect(() => {
+    if (!hold) api.current?.wake();
+  }, [hold]);
+  useEffect(() => {
+    if (switching) api.current?.rush();
+  }, [switching]);
 
   const shown = opened ?? active;
   const item = items[shown];

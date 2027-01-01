@@ -1,6 +1,5 @@
 import { type RefObject, useState } from "react";
 import { ButtonLabel } from "@/components/intro/ButtonLabel";
-import type { DoorRect } from "@/components/intro/Doorway";
 import { contact } from "@/content/contact";
 
 /** Where the corridor lets you out. It ends as it began: his photo in the frame, a line, the button. */
@@ -10,7 +9,7 @@ type Props = {
   buttonHidden: boolean;
   /** What the button says. */
   label: string;
-  onBack: (from: DoorRect) => void;
+  onBack: () => void;
 };
 
 export function EndPage({ buttonRef, buttonHidden, label, onBack }: Props) {
@@ -59,10 +58,7 @@ export function EndPage({ buttonRef, buttonHidden, label, onBack }: Props) {
           ref={buttonRef}
           type="button"
           aria-label={label}
-          onClick={(e) => {
-            const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
-            onBack({ left, top, width, height });
-          }}
+          onClick={onBack}
           className={buttonHidden ? "door-button invisible" : "door-button"}
         >
           <ButtonLabel text={label} />

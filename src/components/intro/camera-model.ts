@@ -1,3 +1,4 @@
+import { createMedia } from "@/components/ui/corridor-media";
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -37,6 +38,8 @@ export type CameraPose = {
   roll: number;
   /** How much of the photo is still in the glass. */
   photo: number;
+  /** How much of the chosen film shows in the glass once the photo has gone. */
+  reel: number;
   /** Turns of the focus and aperture rings, in radians. */
   focus: number;
   aperture: number;
@@ -71,9 +74,17 @@ function geometry(part: Part) {
 /**
  * @param folder where the model's files are
  * @param strip the photos side by side; the last one is what the glass shows at first
+ * @param reels the films the glass can show, one for each choice
  * @param glass how wide the glass is on screen, in CSS pixels, when `near` is 1
  */
-export async function loadCamera(canvas: HTMLCanvasElement, folder: string, strip: string, shots: number, glass: number) {
+export async function loadCamera(
+  canvas: HTMLCanvasElement,
+  folder: string,
+  strip: string,
+  shots: number,
+  reels: { poster?: string; video?: string }[],
+  glass: number,
+) {
   const loader = new TextureLoader();
   const map = async (url: string, color = false) => {
     const t = await loader.loadAsync(url);
@@ -169,10 +180,41 @@ export async function loadCamera(canvas: HTMLCanvasElement, folder: string, stri
   disc.renderOrder = 1;
   inner.add(disc);
 
+  // the chosen film in the same place; on a change the new one comes up over the old
+  const films = reels.map((r) => createMedia(r.poster, r.video));
+  const layers = [0, 1].map((k) => {
+    const skin = new MeshBasicMaterial({ map: photo, transparent: true, toneMapped: false, depthWrite: false });
+    const m = new Mesh(new CircleGeometry(GLASS.r, 96), skin);
+    m.position.z = GLASS.z - 0.004 + k * 0.002;
+    m.renderOrder = 0.5 + k * 0.1;
+    m.visible = false;
+    inner.add(m);
+    return { mesh: m, skin };
+  });
+  let shownFilm = 0;
+  let before = 0;
+  let changed = -1e9;
+  const dress = ({ mesh, skin }: (typeof layers)[number], film: number, opacity: number) => {
+    const frame = opacity > 0.002 ? films[film]?.current() : null;
+    mesh.visible = !!frame;
+    if (!frame) return;
+    const t = frame.texture;
+    if (t.colorSpace !== SRGBColorSpace) {
+      t.colorSpace = SRGBColorSpace;
+      t.needsUpdate = true;
+    }
+    // fill the circle, keeping a little nearer the top of an upright film, where the faces are
+    const { aspect } = frame;
+    t.repeat.set(Math.min(1, 1 / aspect), Math.min(1, aspect));
+    t.offset.set((1 - t.repeat.x) / 2, (1 - t.repeat.y) * 0.56);
+    skin.map = t;
+    skin.opacity = opacity;
+  };
+
   const slope = Math.tan(MathUtils.degToRad(FOV / 2));
   let close = REST;
-  const resize = (w: number, h: number) => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const resize = (w: number, h: number, finer = 1) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * finer);
     renderer.setSize(w, h, false);
     view.aspect = w / h;
     view.updateProjectionMatrix();
@@ -182,6 +224,15 @@ export async function loadCamera(canvas: HTMLCanvasElement, folder: string, stri
 
   return {
     resize,
+    /** Puts a film in the glass. */
+    show(i: number) {
+      if (i !== shownFilm) {
+        before = shownFilm;
+        shownFilm = i;
+        changed = performance.now();
+      }
+      films.forEach((f, k) => (k === i ? f.play() : f.pause()));
+    },
     draw(pose: CameraPose) {
       const away = 1 - pose.near;
       view.position.z = MathUtils.lerp(REST, close, pose.near);
@@ -191,8 +242,14 @@ export async function loadCamera(canvas: HTMLCanvasElement, folder: string, stri
       pieces.aperture.rotation.z = pose.aperture;
       picture.opacity = pose.photo;
       disc.visible = pose.photo > 0.002;
-      coated.envMapIntensity = 0.9 * (1 - 0.8 * pose.photo);
-      coated.specularIntensity = 1 - pose.photo;
+      const fresh = Math.min(1, (performance.now() - changed) / 450);
+      dress(layers[0], before, fresh < 1 ? pose.reel : 0);
+      dress(layers[1], shownFilm, pose.reel * fresh);
+      // a picture takes the shine off the glass, so it can be seen
+      const lit = Math.max(pose.photo, pose.reel * 0.75);
+      coated.envMapIntensity = 0.9 * (1 - 0.8 * lit);
+      coated.specularIntensity = 1 - lit;
+      coated.opacity = 1 - 0.9 * pose.reel;
       passing.position.set(pose.sweep * 6, 2.5, 4);
       passing.intensity = 5 * Math.max(0, 1 - pose.sweep ** 2);
       renderer.render(scene, view);
@@ -205,6 +262,7 @@ export async function loadCamera(canvas: HTMLCanvasElement, folder: string, stri
           (o.material as Material).dispose();
         });
       for (const t of [bodyColor, bodyNormal, bodyArm, lensColor, lensNormal, lensArm, photo]) t.dispose();
+      films.forEach((f) => f.dispose());
       env.dispose();
       key.shadow.dispose();
       renderer.dispose();
