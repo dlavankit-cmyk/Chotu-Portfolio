@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The greybox on its own, for checking. Only the dev server serves this page; it is not part of the build.
+     /dev/desk.html shows the site's camera, ?camera=ref the one that matches the reference. -->
+<meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Desk greybox</title>
+<style>body{margin:0;background:#000;overflow:hidden}canvas{display:block}.label,h1{position:absolute;margin:0;color:#f4f4f2;font:400 16px Outfit,sans-serif;white-space:nowrap;text-shadow:0 0 8px #000,0 0 3px #000}.label{transform:translateY(-50%)}h1{left:24px;top:20px;font-size:20px}</style>
+<script type="module">
+  import "/src/index.css";
+  import * as THREE from "three";
+  import { createGreybox, deskCamera, monitorCorners, monitorNames, visibleShare } from "/src/components/desk/greybox.ts";
+  import { desk } from "/src/content/desk.ts";
+  import { tunnels } from "/src/content/tunnels.ts";
+  const ref = new URLSearchParams(location.search).get("camera") === "ref";
+  const [w, h] = [innerWidth, innerHeight];
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(devicePixelRatio); renderer.setSize(w, h); renderer.shadowMap.enabled = true;
+  document.body.append(renderer.domElement);
+  const scene = createGreybox(), camera = deskCamera(ref ? "ref" : "hero", w / h);
+  renderer.render(scene, camera);
+  const px = (v) => { const p = v.clone().project(camera); return [((p.x + 1) * w) / 2, ((1 - p.y) * h) / 2]; };
+  const corners = Object.fromEntries(monitorNames.map((n) => [n, monitorCorners(n).map(px)]));
+  if (!ref) {
+    document.body.insertAdjacentHTML("beforeend", `<h1>${desk.name}</h1>`);
+    for (const n of monitorNames) {
+      const tunnel = tunnels.find((t) => t.id === desk.monitors[n]);
+      if (!tunnel) continue;
+      const el = Object.assign(document.createElement("span"), { className: "label", textContent: tunnel.name });
+      document.body.append(el);
+      // under the left end of the screen; over it on the top right, where there is another screen below
+      const over = n === "topRight", [tl, tr, br, bl] = corners[n], [l, r] = over ? [tl, tr] : [bl, br];
+      const slope = (r[1] - l[1]) / (r[0] - l[0]), wide = el.offsetWidth;
+      el.style.left = `${l[0] + 2}px`;
+      el.style.top = `${over ? l[1] + Math.min(0, slope * wide) - 16 : l[1] + Math.max(0, slope * wide) + 18}px`;
+    }
+  }
+  window.desk = { corners, fov: camera.fov, scene, camera, renderer, THREE, share: () => { const s = visibleShare(renderer, scene, camera, w, h); renderer.render(scene, camera); return s; } };
+</script>

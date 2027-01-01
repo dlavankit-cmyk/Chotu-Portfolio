@@ -2,3 +2,9 @@ node_modules
 dist
 .DS_Store
 .wrangler
+
+# private: reference pictures, photos of people, and Blender files
+refs/
+person.*
+*.blend
+*.blend1

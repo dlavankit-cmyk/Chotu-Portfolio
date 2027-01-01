@@ -1,0 +1,96 @@
+{
+  "units": "metres, three.js axes, y=0 is the desk surface, rotationY in degrees",
+  "refCamera": {
+    "position": [
+      0,
+      1.35,
+      0
+    ],
+    "pitchDownDeg": 34,
+    "verticalFovDeg": 53.8,
+    "aspect": "736/981",
+    "use": "only for checking against refs/desk-camera.png"
+  },
+  "heroCamera": {
+    "position": [
+      0,
+      1.5,
+      -0.1
+    ],
+    "pitchDownDeg": 33,
+    "verticalFovDeg": 52,
+    "use": "the shipped camera"
+  },
+  "monitors": {
+    "topLeft": {
+      "position": [
+        -0.606,
+        0.79,
+        -2.315
+      ],
+      "rotationY": 62.8,
+      "width": 0.78,
+      "height": 0.46
+    },
+    "topCentre": {
+      "position": [
+        0.07,
+        0.824,
+        -2.741
+      ],
+      "rotationY": 6,
+      "width": 0.845,
+      "height": 0.528
+    },
+    "topRight": {
+      "position": [
+        0.794,
+        0.79,
+        -2.175
+      ],
+      "rotationY": -45,
+      "width": 0.78,
+      "height": 0.46
+    },
+    "lowLeft": {
+      "position": [
+        -0.663,
+        0.281,
+        -1.605
+      ],
+      "rotationY": 74.6,
+      "width": 0.8,
+      "height": 0.361
+    },
+    "midLeft": {
+      "position": [
+        -0.197,
+        0.288,
+        -2.173
+      ],
+      "rotationY": 30.6,
+      "width": 0.603,
+      "height": 0.375
+    },
+    "midRight": {
+      "position": [
+        0.427,
+        0.301,
+        -2.469
+      ],
+      "rotationY": -35.1,
+      "width": 0.649,
+      "height": 0.401
+    },
+    "lowRight": {
+      "position": [
+        0.809,
+        0.284,
+        -1.831
+      ],
+      "rotationY": -78,
+      "width": 0.8,
+      "height": 0.369
+    }
+  }
+}
