@@ -1,0 +1,22 @@
+/* Plain CSS on purpose: Tailwind reads every file in the repo, so its class names in here would end up in the other site. */
+.v2-reel {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.v2-reel:active {
+  cursor: grabbing;
+}
+
+.v2-reel:focus-visible {
+  outline: 2px solid #f4f4f2;
+  outline-offset: -4px;
+}
+
+.v2-reel canvas {
+  display: block;
+}
