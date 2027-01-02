@@ -86,14 +86,6 @@
   height: 104px;
 }
 
-/* the holes of the strip run on behind it, but not through it */
-.v2-reel-nav::before {
-  content: "";
-  position: absolute;
-  inset: -40px -220px -60px -90px;
-  background: radial-gradient(closest-side, rgb(0 0 0 / 0.92) 55%, transparent);
-}
-
 .v2-reel-nav > div {
   position: relative;
 }

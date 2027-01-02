@@ -10,36 +10,34 @@ export const REEL = {
   camera: { fov: 40, x: -1.8, y: 0, z: -5.2, right: 40 },
   wall: {
     radius: 9.5,
-    /** how far the film on the wall reaches above and below eye level */
-    reach: 1.45,
-    /** how much of the film's brightness the wall gives back */
-    light: 0.3,
-    /** how far each look at the film is spread, as a share of its frame */
-    soft: 0.006,
-    /** where the film on the wall starts and ends falling to black, as shares of the window's width */
-    fall: [0.4, 0.62],
-    dark: 0.015,
-    /** which part of a tall film is kept when it is cropped to fill the wall: 0 is the top, 1 the bottom */
-    crop: 0.4,
+    /** how far it goes above and below eye level: past the edges of every window */
+    reach: 6,
+    /** the film in front, shown once more behind itself: at least this wide and this high, in metres, and how softly it ends */
+    echo: { width: 10, height: 6, edge: 2.2 },
+    /** how much of the film's brightness and colour the wall gives back, and how much light the film throws on it */
+    light: 0.27,
+    color: 0.72,
+    spill: 0.1,
+    /** how far each look at the film is spread, in metres on the wall */
+    soft: 0.035,
+    /** where its light starts and ends falling off behind the words, as shares of the window's width, and what is left of it */
+    fall: [0.24, 0.92],
+    dark: 0.04,
     /** the old film hands the wall over to the new one between these shares of the turn */
     swap: [0.5, 0.85],
     /** and its light never changes faster than this many times over in a second */
     fastest: 14,
   },
-  /** the dark line between two films, in degrees */
-  gap: 2.4,
-  /** the holes along both edges of the strip, in metres */
-  holes: {
-    from: 1.55,
-    to: 1.85,
-    wide: 0.2,
-    round: 0.055,
-    each: 12,
-    /** how bright they are with no film near, and how much of the film's light they catch */
-    dark: 0.045,
-    catch: 0.9,
+  /** the lines on the wall. Columns are counted from film to film, so that the circle closes; the rest is in metres */
+  grid: {
+    columns: 21,
+    row: 0.25,
+    width: 0.004,
+    light: 0.13,
+    cross: { columns: 3, rows: 5, size: 0.105, width: 0.007, light: 0.7 },
+    /** behind the words: where (left, bottom, right, top, as shares of the window) and how much of the crosses is left */
+    quiet: { box: [0.53, 0.38, 0.95, 0.68], left: 0.08 },
   },
-  marks: { light: 0.42, size: 0.115 },
   /** the words next to a film are gone by the first of these shares of a turn, and the next ones start at the second */
   words: [0.2, 0.8],
   /** a film that is opened: how long it takes to come forward, and how much of the window it may fill */

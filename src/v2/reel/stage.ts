@@ -3,8 +3,8 @@ import { REEL, SHARPEST } from "../config";
 import { reel, type Film } from "../reel";
 import { createMedia } from "./film";
 import { arc, LOOK_AT_FILM } from "./parts";
-import { createStrip } from "./strip";
 import { smooth, spring, startTurn, wallLight, type Turn } from "./turn";
+import { createEcho, createGrid } from "./wall";
 
 const { panel, wall, camera: eye, shutter, player } = REEL;
 const RAD = Math.PI / 180;
@@ -26,7 +26,7 @@ export type ReelOptions = {
   onOpened?: (open: boolean) => void;
 };
 
-/** The reel: films on the inside of a turning ring, and the strip of film they came from on the wall behind them. */
+/** The reel: films on the inside of a turning ring, in front of a wall with a grid, which shows the one in front once more. */
 export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRest, onOpened }: ReelOptions) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.NoToneMapping;
@@ -44,6 +44,9 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
   const shade = { value: 1 };
   /** everything but the opened film goes dark */
   const keep = { value: 1 };
+  const room = { uKeep: keep, uWords: { value: 1 }, uWindow: { value: window_ } };
+  const grid = createGrid(room);
+  ring.add(grid);
   const films = reel.map((film, i) => {
     const media = createMedia(film);
     const look = { uPoster: { value: media.poster }, uFilm: { value: null as THREE.Texture | null }, uMix: { value: 0 } };
@@ -74,57 +77,14 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
     front.name = film.slug;
     front.frustumCulled = false;
 
-    // its frame on the wall, cropped to fill
-    const wide = (REEL.step - REEL.gap) * RAD * wall.radius;
-    const fit = wide / (2 * wall.reach) / film.ratio!;
-    const part = new THREE.Vector2(Math.min(1, fit), Math.min(1, 1 / fit));
     const light = { value: 0 };
-    const back = new THREE.Mesh(
-      arc(wall.radius, wide, 2 * wall.reach),
-      new THREE.ShaderMaterial({
-        uniforms: {
-          ...look,
-          uLight: light,
-          uShade: shade,
-          uKeep: keep,
-          uPart: { value: part },
-          uFrom: { value: new THREE.Vector2((1 - part.x) / 2, (1 - part.y) * (1 - wall.crop)) },
-          uFall: { value: new THREE.Vector2(...wall.fall) },
-          uSoft: { value: wall.soft },
-          uDark: { value: wall.dark },
-          uWindow: { value: window_ },
-        },
-        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `${LOOK_AT_FILM}
-          uniform float uLight, uShade, uKeep, uSoft, uDark;
-          uniform vec2 uPart, uFrom, uFall, uWindow;
-          varying vec2 vUv;
-          void main() {
-            vec2 uv = uFrom + vUv * uPart;
-            vec3 c = vec3(0.0);
-            // a little out of focus
-            for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) {
-              vec2 o = vec2(x, y);
-              float k = exp(-dot(o, o) * 0.4);
-              c += k * filmAt(clamp(uv + o * uSoft * uPart, 0.0, 1.0));
-            }
-            c /= 5.9785;
-            // brightness is meant as the eye sees it, so it is applied to the numbers the screen gets
-            c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
-            float fall = 1.0 - smoothstep(uFall.x, uFall.y, gl_FragCoord.x / uWindow.x);
-            c *= uLight * uShade * uKeep * mix(uDark / ${wall.light.toFixed(3)}, 1.0, fall);
-            gl_FragColor = vec4(c, 1.0);
-          }`,
-      }),
-    );
-    back.renderOrder = -1;
+    const back = createEcho(film, look, light, shade, room);
 
     const slot = new THREE.Group();
     slot.rotation.y = -i * STEP;
-    const strip = createStrip(i, { ...look, uLight: light, uShade: shade, uKeep: keep, uFall: back.material.uniforms.uFall, uWindow: back.material.uniforms.uWindow });
-    slot.add(...strip.meshes, back, front);
+    slot.add(back, front);
     ring.add(slot);
-    return { film, media, look, open, light, front, back, strip, slot };
+    return { film, media, look, open, light, front, back, slot };
   });
 
   let turn: Turn = { from, to: from, start: 0, ms: 1, push: 0 };
@@ -205,10 +165,10 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
     const dip = (now - pulse) / shutter.ms;
     shade.value = 1 - (dip >= 0 && dip < 1 ? shutter.depth * Math.sin(dip * Math.PI) : 0);
     ring.rotation.y = at * STEP;
-    const lit = new Map(wallLight(at, turn.to).map(([i, light]) => [films[nth(i)], light * wall.light]));
+    const lit = new Map(wallLight(at, turn.to).map(([i, light]) => [films[nth(i)], light]));
     for (const f of films) {
       // turning round halfway must not make the wall jump
-      const most = wall.light * wall.fastest * dt;
+      const most = wall.fastest * dt;
       f.light.value += THREE.MathUtils.clamp((lit.get(f) ?? 0) - f.light.value, -most, most);
       f.media.tick(dt);
       f.look.uMix.value = f.media.mix;
@@ -244,7 +204,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
     cast();
   };
   document.addEventListener("visibilitychange", onHide);
-  films[nth(from)].light.value = wall.light;
+  films[nth(from)].light.value = 1;
   cast();
   raf = requestAnimationFrame((now) => {
     last = now;
@@ -306,6 +266,10 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
       coming = false;
     },
     boxFor,
+    /** How much of the words can be read, 0 to 1. The grid makes room for them. */
+    words(seen: number) {
+      room.uWords.value = seen;
+    },
     /** Stops the loops and hides the panel while the real film plays over it. */
     hush(yes: boolean) {
       quiet = yes;
@@ -315,9 +279,10 @@ export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRes
       cancelAnimationFrame(raf);
       sizes.disconnect();
       document.removeEventListener("visibilitychange", onHide);
+      grid.geometry.dispose();
+      grid.material.dispose();
       for (const f of films) {
         f.media.dispose();
-        f.strip.dispose();
         for (const m of [f.front, f.back]) {
           m.geometry.dispose();
           m.material.dispose();

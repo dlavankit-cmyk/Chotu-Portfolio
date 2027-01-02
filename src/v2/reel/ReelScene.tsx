@@ -35,6 +35,7 @@ export function ReelScene({ from = 0 }: { from?: number }) {
       onTurning: (t, to) => {
         seen = t < GONE ? held * (1 - t / GONE) : t > BACK ? (t - BACK) / (1 - BACK) : 0;
         words.current!.style.opacity = `${seen}`;
+        stage.current?.words(seen);
         if (t >= GONE) setTold(to);
       },
       onOpened: (open) => {
