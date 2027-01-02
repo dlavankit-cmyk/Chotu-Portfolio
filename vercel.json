@@ -1,4 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": { "deploymentEnabled": { "claude/entry-tunnels-and-doors": false } }
+  "git": { "deploymentEnabled": { "claude/entry-tunnels-and-doors": false, "v2-night-street": false } }
 }
