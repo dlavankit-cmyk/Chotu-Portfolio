@@ -61,3 +61,23 @@ export const REEL = {
 export const LOOP = { seconds: 8, folder: "media/loop" } as const;
 /** No scene is drawn sharper than this. */
 export const SHARPEST = 1.5;
+
+/** The street at night. Everything worth tuning by eye. */
+export const LOOK = {
+  fov: 46,
+  eye: 1.45, // height of the eyes above the road
+  tilt: 6, // degrees the head is tipped back to take in the buildings
+  fog: 0.022,
+  bloom: 0.5,
+  bloomRadius: 0.85,
+  exposure: 1.15,
+  wet: 1, // strength of the reflections
+  grid: 0.8, // strength of the lines in the road
+  led: 1, // how much of the LED texture shows on the films
+  lines: 0.13, // scanlines over the whole picture
+  behind: 0.8, // brightness of the city behind the three buildings
+  haze: 1, // the soft glow that hangs around each lit tower
+  rain: 240, // drops in the air
+  rest: 0.1, // softness of the two buildings that are not in focus, when nothing is pointed at
+  away: 0.85, // and when something else is
+};

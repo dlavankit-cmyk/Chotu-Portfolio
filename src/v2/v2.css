@@ -205,3 +205,89 @@
   top: 16px;
   right: 24px;
 }
+
+.v2-street {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #050506;
+}
+
+.v2-street-picture {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y;
+}
+
+.v2-street-picture canvas {
+  display: block;
+}
+
+.v2-street-view {
+  position: absolute;
+  inset: clamp(14px, 2.4vw, 34px);
+  pointer-events: none;
+}
+
+.v2-street-view i {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 0 solid #ff2d2d;
+}
+
+.v2-street-view i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-width: 1.5px 0 0 1.5px;
+}
+
+.v2-street-view i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 1.5px 1.5px 0 0;
+}
+
+.v2-street-view i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 1.5px 1.5px;
+}
+
+.v2-street-view i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 1.5px 1.5px 0;
+}
+
+/* out of sight until the keyboard gets there; the buildings are what you point at */
+.v2-street nav button {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.v2-street nav button:focus-visible {
+  bottom: 34px;
+  left: 50%;
+  width: auto;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 999px;
+  font-size: 16px;
+  color: #000000;
+  background: #f4f4f2;
+  clip-path: none;
+  transform: translateX(-50%);
+}
+
+.v2-street-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 24px;
+  text-align: center;
+}
