@@ -2,21 +2,206 @@
 .v2-reel {
   position: fixed;
   inset: 0;
+  overflow: hidden;
   background: #000000;
   touch-action: none;
   user-select: none;
+}
+
+.v2-reel-picture {
+  position: absolute;
+  inset: 0;
   cursor: grab;
 }
 
-.v2-reel:active {
+.v2-reel-picture:active {
   cursor: grabbing;
 }
 
-.v2-reel:focus-visible {
-  outline: 2px solid #f4f4f2;
-  outline-offset: -4px;
+.v2-reel-picture canvas {
+  display: block;
 }
 
-.v2-reel canvas {
+.v2-reel-page {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+.v2-reel-open .v2-reel-page {
+  opacity: 0;
+}
+
+/* the film itself is the thing to click; this one is for the keyboard */
+.v2-reel-watch {
+  position: absolute;
+  top: 50%;
+  left: 33.5%;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+.v2-reel-watch:focus-visible {
+  opacity: 1;
+}
+
+.v2-reel-words {
+  position: absolute;
+  top: 47%;
+  left: 54%;
+  width: 40%;
+  transform: translateY(-50%);
+}
+
+.v2-reel-words h1 {
+  font-size: clamp(36px, min(5.4vw, 10vh), 104px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.v2-reel-words p {
+  max-width: 32em;
+  margin-top: 1.3em;
+  font-size: clamp(16px, 1.25vw, 22px);
+  font-weight: 300;
+  line-height: 1.5;
+  color: rgb(244 244 242 / 0.82);
+  text-wrap: pretty;
+}
+
+.v2-reel-words .v2-reel-count {
+  font-size: clamp(15px, 1vw, 18px);
+  color: rgb(244 244 242 / 0.6);
+}
+
+.v2-reel-nav {
+  position: absolute;
+  bottom: clamp(16px, 3vh, 36px);
+  left: 54%;
+  display: flex;
+  gap: 28px;
+  height: 104px;
+}
+
+/* the holes of the strip run on behind it, but not through it */
+.v2-reel-nav::before {
+  content: "";
+  position: absolute;
+  inset: -40px -220px -60px -90px;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.92) 55%, transparent);
+}
+
+.v2-reel-nav > div {
+  position: relative;
+}
+
+.v2-reel-nav button {
+  display: flex;
+  align-items: center;
+  min-width: 44px;
+  height: 44px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.v2-reel-nav button:focus-visible {
+  outline: 2px solid #f4f4f2;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.v2-reel-nav > div > button {
+  position: relative;
+  font-size: 17px;
+  opacity: 0.6;
+  transition: opacity 0.3s;
+}
+
+.v2-reel-nav > div > button:hover,
+.v2-reel-nav > div > button[aria-current] {
+  opacity: 1;
+}
+
+.v2-reel-nav > div > button i {
+  position: absolute;
+  right: 100%;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #ff2d2d;
+  transform: scale(0);
+  transition: transform 0.3s;
+}
+
+.v2-reel-nav > div > button[aria-current] i {
+  transform: none;
+}
+
+.v2-reel-nav ul {
+  position: absolute;
+  top: 48px;
+  left: -8px;
+  display: flex;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.v2-reel-nav > div:not([data-current], :focus-within) ul {
+  visibility: hidden;
+}
+
+.v2-reel-nav > div[data-current] ul,
+.v2-reel-nav > div:focus-within ul {
+  opacity: 1;
+}
+
+.v2-reel-nav li button {
+  height: 52px;
+  padding: 0 8px;
+  opacity: 0.5;
+  transition: opacity 0.3s;
+}
+
+.v2-reel-nav li button:hover,
+.v2-reel-nav li button[aria-current] {
+  opacity: 1;
+}
+
+/* every thumbnail has its film's own shape; the button round it is never smaller than a finger */
+.v2-reel-nav img {
+  height: 52px;
+  max-width: none;
+  object-fit: cover;
+}
+
+.v2-reel-nav li button[aria-current] img {
+  outline: 1.5px solid #f4f4f2;
+  outline-offset: 2px;
+}
+
+.v2-player {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.v2-player video {
   display: block;
+  max-width: none;
+  transition: opacity 0.22s;
+}
+
+.v2-player video:focus-visible {
+  outline: none;
+}
+
+.v2-player .door-button {
+  position: absolute;
+  top: 16px;
+  right: 24px;
 }

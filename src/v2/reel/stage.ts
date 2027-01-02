@@ -2,9 +2,11 @@ import * as THREE from "three";
 import { REEL, SHARPEST } from "../config";
 import { reel, type Film } from "../reel";
 import { createMedia } from "./film";
-import { spring, startTurn, wallLight, type Turn } from "./turn";
+import { arc, LOOK_AT_FILM } from "./parts";
+import { createStrip } from "./strip";
+import { smooth, spring, startTurn, wallLight, type Turn } from "./turn";
 
-const { panel, wall, camera: eye, shutter } = REEL;
+const { panel, wall, camera: eye, shutter, player } = REEL;
 const RAD = Math.PI / 180;
 const STEP = REEL.step * RAD;
 const N = reel.length;
@@ -12,38 +14,20 @@ const nth = (i: number) => ((i % N) + N) % N;
 
 export const heightOf = ({ ratio = 1 }: Film) => (ratio < 1 ? panel.height.tall : ratio < 1.7 ? panel.height.classic : panel.height.wide);
 
-/** A piece of a cylinder round the origin, straight ahead (-Z), seen from inside. Its picture reads the right way round. */
-function arc(radius: number, width: number, height: number, parts = 48) {
-  const g = new THREE.PlaneGeometry(width, height, parts, 1);
-  const at = g.attributes.position;
-  for (let i = 0; i < at.count; i++) {
-    const a = at.getX(i) / radius;
-    at.setXYZ(i, radius * Math.sin(a), at.getY(i), -radius * Math.cos(a));
-  }
-  return g;
-}
-
-// Films reach the screen in the colours they were graded in: read as sRGB, written as sRGB, nothing in between.
-// three.js leaves decoding a video to the shader, and lets the graphics card do it for a picture.
-const LOOK_AT_FILM = /* glsl */ `
-  uniform sampler2D uPoster, uFilm;
-  uniform float uMix;
-  vec3 filmAt(vec2 uv) {
-    if (uMix <= 0.0) return texture2D(uPoster, uv).rgb;
-    vec3 c = sRGBTransferEOTF(vec4(texture2D(uFilm, uv).rgb, 1.0)).rgb;
-    return uMix < 1.0 ? mix(texture2D(uPoster, uv).rgb, c, uMix) : c;
-  }`;
-
 export type ReelOptions = {
   from: number;
   /** A turn has begun, towards this film. */
   onTurn?: (film: number) => void;
+  /** Every picture of a turn: how much of its time has gone, and where it is headed. */
+  onTurning?: (t: number, film: number) => void;
   /** It has come to rest. */
   onRest?: (film: number) => void;
+  /** An opened film has arrived in front (true) or is back in the ring (false). */
+  onOpened?: (open: boolean) => void;
 };
 
 /** The reel: films on the inside of a turning ring, and the strip of film they came from on the wall behind them. */
-export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOptions) {
+export function createReel(holder: HTMLElement, { from, onTurn, onTurning, onRest, onOpened }: ReelOptions) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.setClearColor(0x000000);
@@ -58,24 +42,37 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
 
   const window_ = new THREE.Vector2(1, 1);
   const shade = { value: 1 };
+  /** everything but the opened film goes dark */
+  const keep = { value: 1 };
   const films = reel.map((film, i) => {
     const media = createMedia(film);
     const look = { uPoster: { value: media.poster }, uFilm: { value: null as THREE.Texture | null }, uMix: { value: 0 } };
+    const open = { uOpen: { value: 0 }, uSize: { value: new THREE.Vector3() }, uKeep: { value: 1 } };
     const h = heightOf(film);
     const front = new THREE.Mesh(
       arc(panel.radius, h * film.ratio!, h),
       new THREE.ShaderMaterial({
-        uniforms: look,
-        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        uniforms: { ...look, ...open },
+        // opening takes it out of its curve and lays it flat in front of the camera
+        vertexShader: `uniform float uOpen; uniform vec3 uSize; varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            vec4 v = modelViewMatrix * vec4(position, 1.0);
+            v.xyz = mix(v.xyz, vec3((uv - 0.5) * uSize.xy, -uSize.z), uOpen);
+            gl_Position = projectionMatrix * v;
+          }`,
         fragmentShader: `${LOOK_AT_FILM}
+          uniform float uKeep;
           varying vec2 vUv;
           void main() {
             gl_FragColor = vec4(filmAt(vUv), 1.0);
             #include <colorspace_fragment>
+            gl_FragColor.rgb *= uKeep;
           }`,
       }),
     );
     front.name = film.slug;
+    front.frustumCulled = false;
 
     // its frame on the wall, cropped to fill
     const wide = (REEL.step - REEL.gap) * RAD * wall.radius;
@@ -89,6 +86,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
           ...look,
           uLight: light,
           uShade: shade,
+          uKeep: keep,
           uPart: { value: part },
           uFrom: { value: new THREE.Vector2((1 - part.x) / 2, (1 - part.y) * (1 - wall.crop)) },
           uFall: { value: new THREE.Vector2(...wall.fall) },
@@ -98,7 +96,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
         },
         vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `${LOOK_AT_FILM}
-          uniform float uLight, uShade, uSoft, uDark;
+          uniform float uLight, uShade, uKeep, uSoft, uDark;
           uniform vec2 uPart, uFrom, uFall, uWindow;
           varying vec2 vUv;
           void main() {
@@ -114,7 +112,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
             // brightness is meant as the eye sees it, so it is applied to the numbers the screen gets
             c = sRGBTransferOETF(vec4(c, 1.0)).rgb;
             float fall = 1.0 - smoothstep(uFall.x, uFall.y, gl_FragCoord.x / uWindow.x);
-            c *= uLight * uShade * mix(uDark / ${wall.light.toFixed(3)}, 1.0, fall);
+            c *= uLight * uShade * uKeep * mix(uDark / ${wall.light.toFixed(3)}, 1.0, fall);
             gl_FragColor = vec4(c, 1.0);
           }`,
       }),
@@ -123,9 +121,10 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
 
     const slot = new THREE.Group();
     slot.rotation.y = -i * STEP;
-    slot.add(back, front);
+    const strip = createStrip(i, { ...look, uLight: light, uShade: shade, uKeep: keep, uFall: back.material.uniforms.uFall, uWindow: back.material.uniforms.uWindow });
+    slot.add(...strip.meshes, back, front);
     ring.add(slot);
-    return { film, media, look, light, front, back, slot };
+    return { film, media, look, open, light, front, back, strip, slot };
   });
 
   let turn: Turn = { from, to: from, start: 0, ms: 1, push: 0 };
@@ -138,6 +137,11 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
   let raf = 0;
   let last = 0;
   let asleep = false;
+  /** the film that is open or on its way, how far it has come, and whether it is coming or going */
+  let opened = -1;
+  let forward = 0;
+  let coming = false;
+  let quiet = false;
 
   /** Only the film in front plays, and the one on its way in during a turn. Its neighbours are fetched and wait. */
   const cast = () => {
@@ -145,7 +149,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
     const near = new Set([...now, nth(turn.to - 1), nth(turn.to + 1)]);
     films.forEach(({ media }, i) => {
       if (!near.has(i)) media.unload();
-      else if (now.has(i) && !asleep) media.play();
+      else if (now.has(i) && !asleep && !quiet) media.play();
       else {
         media.load();
         media.pause();
@@ -170,10 +174,32 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
         speed = 0;
         moving = false;
         cast();
+        onTurning?.(1, at);
         onRest?.(at);
       } else if (left !== turn.to && Math.abs(at - left) > 0.5) {
         left = turn.to;
         cast();
+      }
+      if (moving) onTurning?.(t, nth(turn.to));
+    }
+    if (opened >= 0) {
+      const { ratio } = films[opened].film;
+      const was = forward;
+      forward = THREE.MathUtils.clamp(forward + ((coming ? 1 : -1) * dt * 1000) / player.ms, 0, 1);
+      // as large as fits, at a distance nothing else comes near
+      const tall = 2 * player.near * Math.tan((eye.fov * RAD) / 2);
+      const { width, height } = boxFor(ratio!);
+      const { uOpen, uSize } = films[opened].open;
+      uSize.value.set((width / holder.clientHeight) * tall, (height / holder.clientHeight) * tall, player.near);
+      const k = smooth(0, 1, forward);
+      // it comes from further away than it ends, and should cross the window evenly all the same
+      const away = (panel.radius + eye.z) * Math.cos(eye.right * RAD) - eye.x * Math.sin(eye.right * RAD);
+      uOpen.value = (k * away) / (k * away + (1 - k) * player.near);
+      keep.value = 1 - k;
+      if (coming && forward === 1 && was < 1) onOpened?.(true);
+      if (!coming && forward === 0) {
+        opened = -1;
+        onOpened?.(false);
       }
     }
     const dip = (now - pulse) / shutter.ms;
@@ -187,6 +213,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
       f.media.tick(dt);
       f.look.uMix.value = f.media.mix;
       f.look.uFilm.value = f.media.texture;
+      f.open.uKeep.value = films[opened] === f ? (quiet ? 0 : 1) : keep.value;
       // nothing at all is better than a black panel
       f.front.visible = f.media.here;
       f.back.visible = f.media.here && f.light.value > 0;
@@ -225,13 +252,19 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
   });
 
   const go = (to: number) => {
-    if (to === turn.to) return;
+    if (to === turn.to || opened >= 0) return;
     left = Math.round(at);
     turn = startTurn(at, to, speed, performance.now());
     moving = true;
     cast();
     onTurn?.(nth(to));
   };
+
+  const boxFor = (ratio: number) => {
+    const width = Math.min(holder.clientWidth * player.width, holder.clientHeight * player.height * ratio);
+    return { width, height: width / ratio };
+  };
+  const ray = new THREE.Raycaster();
 
   return {
     renderer,
@@ -246,7 +279,7 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
     },
     /** One film on or back. While the reel still turns it takes at most one more. */
     step(dir: 1 | -1) {
-      if (moving && (turn.to - at) * dir > 0.6) return false;
+      if (opened >= 0 || (moving && (turn.to - at) * dir > 0.6)) return false;
       go(turn.to + dir);
       return true;
     },
@@ -255,12 +288,36 @@ export function createReel(holder: HTMLElement, { from, onTurn, onRest }: ReelOp
       const away = nth(film - turn.to);
       go(turn.to + (away > N / 2 ? away - N : away));
     },
+    /** The film under this spot of the window, or -1. */
+    at(x: number, y: number) {
+      const o = holder.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((x - o.left) / o.width) * 2 - 1, 1 - ((y - o.top) / o.height) * 2), camera);
+      const hit = ray.intersectObjects(films.filter((f) => f.slot.visible).map((f) => f.front), false)[0];
+      return hit ? films.findIndex((f) => f.front === hit.object) : -1;
+    },
+    /** Brings the film in front forward and lays it flat. Returns the size it will have, in CSS pixels. */
+    open() {
+      if (moving || (opened >= 0 && coming)) return null;
+      opened = nth(turn.to);
+      coming = true;
+      return boxFor(films[opened].film.ratio!);
+    },
+    close() {
+      coming = false;
+    },
+    boxFor,
+    /** Stops the loops and hides the panel while the real film plays over it. */
+    hush(yes: boolean) {
+      quiet = yes;
+      cast();
+    },
     dispose() {
       cancelAnimationFrame(raf);
       sizes.disconnect();
       document.removeEventListener("visibilitychange", onHide);
       for (const f of films) {
         f.media.dispose();
+        f.strip.dispose();
         for (const m of [f.front, f.back]) {
           m.geometry.dispose();
           m.material.dispose();

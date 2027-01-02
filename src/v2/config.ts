@@ -27,7 +27,23 @@ export const REEL = {
     fastest: 14,
   },
   /** the dark line between two films, in degrees */
-  gap: 1.6,
+  gap: 2.4,
+  /** the holes along both edges of the strip, in metres */
+  holes: {
+    from: 1.55,
+    to: 1.85,
+    wide: 0.2,
+    round: 0.055,
+    each: 12,
+    /** how bright they are with no film near, and how much of the film's light they catch */
+    dark: 0.045,
+    catch: 0.9,
+  },
+  marks: { light: 0.42, size: 0.115 },
+  /** the words next to a film are gone by the first of these shares of a turn, and the next ones start at the second */
+  words: [0.2, 0.8],
+  /** a film that is opened: how long it takes to come forward, and how much of the window it may fill */
+  player: { ms: 700, width: 0.88, height: 0.82, near: 1.2 },
   turn: {
     ms: 900,
     /** how much longer each further film makes it */
